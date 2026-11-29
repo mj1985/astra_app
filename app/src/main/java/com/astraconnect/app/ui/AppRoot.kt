@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -47,6 +48,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
@@ -118,6 +120,7 @@ private fun MainScreen(vm: AppViewModel) {
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
+    var confirmLogout by rememberSaveable { mutableStateOf(false) }
     val ui = vm.ui
 
     // Android 13+: einmal pro App-Start nach der Benachrichtigungs-Erlaubnis fragen
@@ -166,7 +169,7 @@ private fun MainScreen(vm: AppViewModel) {
                     label = { Text("Abmelden") },
                     icon = { Icon(Icons.AutoMirrored.Filled.Logout, null) },
                     selected = false,
-                    onClick = { scope.launch { drawer.close() }; vm.logout() },
+                    onClick = { scope.launch { drawer.close() }; confirmLogout = true },
                     modifier = Modifier.padding(12.dp),
                 )
             }
@@ -220,5 +223,20 @@ private fun MainScreen(vm: AppViewModel) {
                 }
             }
         }
+    }
+
+    if (confirmLogout) {
+        AlertDialog(
+            onDismissRequest = { confirmLogout = false },
+            title = { Text("Wirklich abmelden?") },
+            text = {
+                Text(
+                    "Die Anmeldung und die Freischaltung der Fernsteuerung werden auf diesem Gerät gelöscht. " +
+                        "Danach ist eine neue Anmeldung und SMS-Aktivierung nötig. Fahrtenbuch und Einstellungen bleiben erhalten."
+                )
+            },
+            confirmButton = { TextButton(onClick = { confirmLogout = false; vm.logout() }) { Text("Abmelden") } },
+            dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Abbrechen") } },
+        )
     }
 }
