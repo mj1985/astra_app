@@ -90,7 +90,7 @@ class TripWidget : BaseWidget() {
             val liters = t.fuelLiters ?: return "–" to "Kraftstoff"
             if (liters < 0.005) return "0 l" to "rein elektrisch"
             val per100 = t.avgFuel ?: dist?.takeIf { it > 0.5 }?.let { liters / it * 100 }
-            return liters.num(2, "l") to (per100?.let { per100Text(it, "l", compact) } ?: "Kraftstoff")
+            return (if (t.fuelEstimated) "≈ " else "") + liters.num(2, "l") to (per100?.let { per100Text(it, "l", compact) } ?: "Kraftstoff")
         }
 
         internal fun powerText(t: Trip, use: BatteryUse?, dist: Double?, compact: Boolean = false): Pair<String, String> {

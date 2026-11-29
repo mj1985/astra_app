@@ -200,8 +200,9 @@ object Stores {
 
     private fun file(ctx: Context, vehicleId: String, name: String) = File(Garage.dir(ctx, vehicleId), name)
 
-    fun trips(ctx: Context, vehicleId: String): TripStore = trips.computeIfAbsent(vehicleId) {
-        TripStore(file(ctx, it, "fahrtenbuch.json"), File(ctx.applicationContext.cacheDir, "exports"))
+    fun trips(ctx: Context, vehicleId: String): TripStore = trips.computeIfAbsent(vehicleId) { id ->
+        val app = ctx.applicationContext
+        TripStore(file(ctx, id, "fahrtenbuch.json"), File(app.cacheDir, "exports")) { VehicleProfile.load(app, id).tankLiters }
     }
 
     fun energy(ctx: Context, vehicleId: String): EnergyLog =

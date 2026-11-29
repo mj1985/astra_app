@@ -56,14 +56,53 @@ data class Trip(
     val myopFuelLiters: Double? = null,
     /** Tankstand bei Ankunft in % (nur myOpel). */
     val fuelLevelEnd: Double? = null,
+    /** Tankstand in % bei Start und Ende laut Opel-API (startEnergies/endEnergies). */
+    val apiFuelLevelStart: Double? = null,
+    val apiFuelLevelEnd: Double? = null,
+    /** Der Kraftstoffwert der API passte nicht zum Tankstand und wurde verworfen ([checkFuel]). */
+    val fuelRejected: Boolean = false,
+    /** [fuelLiters] ist aus der Abnahme des Tankstands geschätzt. */
+    val fuelEstimated: Boolean = false,
 ) {
     val duration: Duration?
         get() = if (startedAt != null && stoppedAt != null) Duration.between(startedAt, stoppedAt) else null
 
     val isMerged: Boolean get() = partKeys.size > 1
 
+    /** Abnahme des Tankstands in Prozentpunkten laut API (nie negativ); null ohne beide Werte. */
+    val fuelLevelDrop: Double?
+        get() = if (apiFuelLevelStart != null && apiFuelLevelEnd != null) (apiFuelLevelStart - apiFuelLevelEnd).coerceAtLeast(0.0) else null
+
+    /**
+     * Prüft den Kraftstoffverbrauch der API gegen den Tankstand bei Start und Ende. Opel meldet
+     * vereinzelt Unsinn (gesehen: 56 l auf rund 26 km bei 81 % → 77 % Tankstand). Passt der Wert
+     * nicht, gilt der myOpel-Wert, sonst eine Schätzung aus der Abnahme × [tankLiters]; ohne
+     * Abnahme bleibt der Verbrauch unbekannt (nicht 0 – das hieße „rein elektrisch“).
+     */
+    fun checkFuel(tankLiters: Double): Trip {
+        val reported = apiFuelRaw?.let { it / 100.0 } ?: return this
+        if (tankLiters <= 0 || reported <= maxPlausibleFuel(fuelLevelDrop, tankLiters)) return this
+        val estimate = fuelLevelDrop?.takeIf { it > 0 }?.let { it / 100.0 * tankLiters }
+        val fuel = myopFuelLiters ?: estimate
+        return copy(
+            fuelLiters = fuel,
+            avgFuel = fuel?.let { f -> distanceKm?.takeIf { it > 0.5 }?.let { f / it * 100.0 } },
+            fuelRejected = true,
+            fuelEstimated = myopFuelLiters == null && estimate != null,
+        )
+    }
+
     companion object {
         fun keyOf(raw: JSONObject) = raw.str("id") ?: raw.str("startedAt") ?: raw.toString().hashCode().toString()
+
+        /**
+         * Höchster plausibler Verbrauch einer Fahrt in Litern. Bewusst großzügig: Die Tankanzeige ist
+         * grob (ganze Prozent, Schräglage, steht nach dem Volltanken eine Weile auf 100 %). Erkannt werden
+         * sollen grobe Fehlwerte, keine Abweichungen um ein paar Zehntel. Mehr als ein voller Tank geht
+         * auf einer Fahrt nie – das gilt auch, wenn die API keinen Tankstand mitliefert.
+         */
+        internal fun maxPlausibleFuel(levelDrop: Double?, tankLiters: Double): Double =
+            tankLiters * if (levelDrop == null) 1.0 else ((2 * levelDrop + 12) / 100).coerceAtMost(1.0)
 
         /**
          * Liest einen Eintrag; zusammengeführte Fahrten werden zu einer Fahrt kombiniert.
@@ -94,6 +133,10 @@ data class Trip(
                 avgElectric = null,
                 socEnd = last.socEnd,
                 fuelLevelEnd = last.fuelLevelEnd,
+                apiFuelLevelStart = first.apiFuelLevelStart,
+                apiFuelLevelEnd = last.apiFuelLevelEnd,
+                fuelRejected = parts.any { it.fuelRejected },
+                fuelEstimated = parts.any { it.fuelEstimated },
                 startAddress = first.startAddress,
                 endAddress = last.endAddress,
                 source = when {
@@ -174,6 +217,8 @@ data class Trip(
                 apiElectricRaw = elC.num("consumption"),
                 myopFuelLiters = myopFuel,
                 fuelLevelEnd = m.num("fuelLevel"),
+                apiFuelLevelStart = raw.arr("startEnergies").objects().firstWith("type", "Fuel").num("level"),
+                apiFuelLevelEnd = raw.arr("endEnergies").objects().firstWith("type", "Fuel").num("level"),
             )
         }
 
@@ -264,8 +309,14 @@ data class ImportResult(val read: Int, val matched: Int, val added: Int, val ski
  * Aufbau eines Eintrags: `{key, raw?, myop?, category, auto?, note, startAddress, endAddress, absorbed?[]}`.
  * `absorbed` enthält Einzelfahrten, die mit diesem Eintrag zusammengeführt wurden („Teilfahrten“);
  * jede Teilfahrt hat dieselbe Struktur (ohne Kategorie/Notiz).
+ *
+ * [tankLiters] liefert den Tankinhalt für die Plausibilitätsprüfung des Kraftstoffverbrauchs ([Trip.checkFuel]).
  */
-class TripStore(private val file: File, private val exportDir: File) {
+class TripStore(
+    private val file: File,
+    private val exportDir: File,
+    private val tankLiters: () -> Double = { VehicleProfile.DEFAULT_TANK_L },
+) {
 
     /** Eine Einzelfahrt und der Eintrag, in dem sie steht (bei Teilfahrten der zusammengeführte). */
     private data class Leaf(val json: JSONObject, val top: JSONObject)
@@ -289,14 +340,20 @@ class TripStore(private val file: File, private val exportDir: File) {
         listOf(Leaf(top, top)) + top.arr("absorbed").objects().map { Leaf(it, top) }
     }
 
-    /** Startpunkt-Korrektur über alle Einzelfahrten ([Trip.startFromPrevious]). */
-    private fun startFix(entries: Map<String, JSONObject>): (Trip) -> Trip =
-        Trip.startFromPrevious(leaves(entries).map { Trip.parseSingle(it.json) })
+    /** Korrekturen je Einzelfahrt: Startpunkt ([Trip.startFromPrevious]) und Kraftstoff-Prüfung ([Trip.checkFuel]). */
+    private fun singleFix(singles: List<Trip>): (Trip) -> Trip {
+        val start = Trip.startFromPrevious(singles)
+        val tank = tankLiters()
+        return { start(it).checkFuel(tank) }
+    }
+
+    private fun singleFix(entries: Map<String, JSONObject>): (Trip) -> Trip =
+        singleFix(leaves(entries).map { Trip.parseSingle(it.json) })
 
     @Synchronized
     fun load(): List<Trip> {
         val entries = readEntries()
-        val fix = startFix(entries)
+        val fix = singleFix(entries)
         return entries.values.map { Trip.parse(it, fix) }.sortedByDescending { it.startedAt ?: Instant.EPOCH }
     }
 
@@ -304,7 +361,7 @@ class TripStore(private val file: File, private val exportDir: File) {
     @Synchronized
     fun loadSingles(): List<Trip> {
         val singles = leaves(readEntries()).map { Trip.parseSingle(it.json) }
-        return singles.map(Trip.startFromPrevious(singles))
+        return singles.map(singleFix(singles))
     }
 
     /** Unveränderte Einträge – für die Datensicherung. */
@@ -486,7 +543,7 @@ class TripStore(private val file: File, private val exportDir: File) {
     @Synchronized
     fun applyRules(categoryFor: (Trip) -> TripCategory?): Int {
         val entries = readEntries()
-        val fix = startFix(entries)
+        val fix = singleFix(entries)
         var changed = 0
         for (e in entries.values) {
             val t = Trip.parse(e, fix)

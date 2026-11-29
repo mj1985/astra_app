@@ -247,7 +247,8 @@ private fun TripItem(t: Trip, b: BatteryUse?, vm: AppViewModel, onClick: () -> U
                     Icon(Icons.Filled.LocalGasStation, null, tint = Warn, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text(
-                        t.fuelLiters.num(2, "l") + (t.avgFuel?.let { " · ${it.num(1, "l/100 km")}" } ?: ""),
+                        (if (t.fuelEstimated) "≈ " else "") + t.fuelLiters.num(2, "l") +
+                            (t.avgFuel?.let { " · ${it.num(1, "l/100 km")}" } ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -335,11 +336,31 @@ private fun TripSheet(t: Trip, b: BatteryUse?, capacityKwh: Double, vm: AppViewM
                 InfoRow("Quelle", t.source.label)
                 if (t.isMerged) InfoRow("Zusammengeführt", "aus ${t.partKeys.size} Fahrten")
                 vm.tripCost(t)?.let { InfoRow("Energiekosten (geschätzt)", it.money()) }
-                if (t.fuelLiters != null || t.avgFuel != null) {
+                if (t.fuelLiters != null || t.avgFuel != null || t.fuelRejected) {
                     HorizontalDivider(Modifier.padding(vertical = 12.dp))
                     Text("Kraftstoff", fontWeight = FontWeight.SemiBold)
-                    InfoRow("Verbrauch gesamt", t.fuelLiters.num(2, "l"))
+                    InfoRow("Verbrauch gesamt", (if (t.fuelEstimated) "≈ " else "") + t.fuelLiters.num(2, "l"))
                     t.avgFuel?.let { InfoRow("Ø pro 100 km", it.num(1, "l")) }
+                    if (t.apiFuelLevelStart != null || t.apiFuelLevelEnd != null) {
+                        InfoRow("Tankstand", "${t.apiFuelLevelStart.pct()} → ${t.apiFuelLevelEnd.pct()}")
+                    }
+                    if (t.fuelRejected) {
+                        Text(
+                            if (t.isMerged) "Bei mindestens einer Teilfahrt passte der Kraftstoffwert von Opel nicht zum Tankstand " +
+                                "und wurde ersetzt (myOpel-Wert oder Schätzung aus dem Tankstand) bzw. verworfen."
+                            else "Opel meldete ${t.apiFuelRaw?.let { it / 100 }.num(2, "l")} – " +
+                                (if (t.fuelLevelDrop == null) "mehr als ein voller Tank" else "das passt nicht zum Tankstand") +
+                                ", der Wert wurde verworfen. " +
+                                when {
+                                    t.myopFuelLiters != null -> "Angezeigt ist der Wert aus dem myOpel-Export."
+                                    t.fuelEstimated -> "Geschätzt aus der Abnahme des Tankstands × ${vm.ui.tankLiters.num(0, "l")} Tankinhalt."
+                                    t.fuelLevelDrop == null -> "Ohne Tankstand lässt sich nichts schätzen – Verbrauch unbekannt."
+                                    else -> "Der Tankstand hat sich nicht messbar verändert – Verbrauch unbekannt."
+                                },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Warn,
+                        )
+                    }
                 }
                 HorizontalDivider(Modifier.padding(vertical = 12.dp))
                 Text("Akku-Verbrauch (berechnet)", fontWeight = FontWeight.SemiBold)

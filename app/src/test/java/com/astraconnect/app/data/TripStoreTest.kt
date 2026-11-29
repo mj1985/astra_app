@@ -279,4 +279,20 @@ class TripStoreTest {
         assertEquals(work, trip.startPos)   // Start von t2 = Ende von t1
         assertEquals(home, trip.endPos)     // Ende von t3
     }
+
+    // ------------------------------------------------------------------ Kraftstoff-Plausibilität
+
+    @Test
+    fun load_checksFuelWithVehicleTank() {
+        fun level(l: Int) = JSONArray().put(JSONObject().put("type", "Fuel").put("level", l))
+        val raw = api("f1", "2026-11-20T08:00:00Z", "2026-11-20T08:30:00Z", 25.7, 200.0)
+            .put("startEnergies", level(81)).put("endEnergies", level(77))
+            .put("energyConsumptions", JSONArray().put(JSONObject().put("type", "Fuel").put("consumption", 5649.76)))
+        val big = TripStore(tmp.newFile("big.json").also { it.delete() }, tmp.newFolder("e3")) { 50.0 }
+        big.merge(listOf(raw))
+        listOf(big.load().single(), big.loadSingles().single()).forEach { t ->
+            assertTrue(t.fuelRejected)
+            assertEquals(2.0, t.fuelLiters!!, 1e-9)   // 4 % von 50 l
+        }
+    }
 }

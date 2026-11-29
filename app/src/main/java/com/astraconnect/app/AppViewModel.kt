@@ -566,6 +566,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun updateProfile() {
         val before = ui.profile
         ui = ui.copy(profile = resolveProfile())
+        // Der Tankinhalt geht in die Kraftstoff-Prüfung des Fahrtenbuchs ein ([Trip.checkFuel])
+        if (ui.profile.tankLiters != before.tankLiters) ui = ui.copy(trips = tripStore.load())
         if (ui.profile.capacityKwh != before.capacityKwh || ui.profile.tankLiters != before.tankLiters) recomputeBattery()
         else Widgets.updateAll(getApplication())
     }

@@ -3,7 +3,9 @@ package com.astraconnect.app.data
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TripParseTest {
@@ -68,5 +70,87 @@ class TripParseTest {
     fun apiWithoutConsumptions_isUnknown() {
         val raw = JSONObject().put("id", "u").put("distance", 4.5)
         assertNull(Trip.parse(JSONObject().put("key", "u").put("raw", raw)).fuelLiters)
+    }
+
+    // ------------------------------------------------------------------ Kraftstoff-Plausibilität
+
+    private fun energies(fuelLevel: Number?) = JSONArray()
+        .put(JSONObject().put("type", "Fuel").put("subType", "FossilEnergy").also { o -> fuelLevel?.let { o.put("level", it) } })
+        .put(JSONObject().put("type", "Electric").put("subType", "ElectricEnergy"))
+
+    private fun apiTrip(km: Double, centiliters: Double, avg: Double?, levelStart: Number?, levelEnd: Number?, myopMicroL: Long? = null): Trip {
+        val raw = JSONObject().put("id", "f").put("startedAt", "2026-11-20T08:00:00Z").put("distance", km)
+            .put("startEnergies", energies(levelStart))
+            .put("endEnergies", energies(levelEnd))
+            .put("energyConsumptions", JSONArray().put(
+                JSONObject().put("type", "Fuel").put("subType", "FossilEnergy").put("consumption", centiliters)
+                    .also { o -> avg?.let { o.put("avgConsumption", it) } }
+            ))
+        val entry = JSONObject().put("key", "f").put("raw", raw)
+        myopMicroL?.let { entry.put("myop", JSONObject().put("fuelConsumption", it).put("distance", km)) }
+        return Trip.parse(entry) { it.checkFuel(40.0) }
+    }
+
+    @Test
+    fun fuel_absurdApiValue_isReplacedByTankLevelEstimate() {
+        // Gemeldeter Fall: 81 % → 77 % Tankstand, API meldet 56,5 l und Ø 220 l/100 km
+        val t = apiTrip(25.7, 5649.760000000009, 21983.502, 81, 77)
+        assertEquals(81.0, t.apiFuelLevelStart!!, 0.0)
+        assertEquals(77.0, t.apiFuelLevelEnd!!, 0.0)
+        assertTrue(t.fuelRejected)
+        assertTrue(t.fuelEstimated)
+        assertEquals(1.6, t.fuelLiters!!, 1e-9)
+        assertEquals(1.6 / 25.7 * 100, t.avgFuel!!, 1e-9)
+        // Rohwert bleibt für den Datenabgleich erhalten
+        assertEquals(5649.760000000009, t.apiFuelRaw!!, 0.0)
+    }
+
+    @Test
+    fun fuel_plausibleApiValue_isKept() {
+        val t = apiTrip(122.5, 600.9, 490.5, 60, 45)
+        assertFalse(t.fuelRejected)
+        assertFalse(t.fuelEstimated)
+        assertEquals(6.009, t.fuelLiters!!, 1e-9)
+        assertEquals(4.905, t.avgFuel!!, 1e-9)
+    }
+
+    @Test
+    fun fuel_afterRefill_gaugeStuckAtFull_isKept() {
+        // Nach dem Volltanken steht die Anzeige eine Weile auf 100 % – 4 l auf 60 km sind trotzdem plausibel
+        val t = apiTrip(60.0, 400.0, 666.7, 100, 100)
+        assertFalse(t.fuelRejected)
+        assertEquals(4.0, t.fuelLiters!!, 1e-9)
+    }
+
+    @Test
+    fun fuel_rejected_prefersMyopValue() {
+        val t = apiTrip(25.7, 5649.76, 21983.5, 81, 77, myopMicroL = 1_750_000)
+        assertTrue(t.fuelRejected)
+        assertFalse(t.fuelEstimated)
+        assertEquals(1.75, t.fuelLiters!!, 1e-9)
+        assertEquals(1.75 / 25.7 * 100, t.avgFuel!!, 1e-9)
+    }
+
+    @Test
+    fun fuel_rejected_withoutLevelDrop_isUnknown() {
+        val t = apiTrip(3.0, 2000.0, null, 50, 50)
+        assertTrue(t.fuelRejected)
+        assertNull(t.fuelLiters)
+        assertNull(t.avgFuel)
+    }
+
+    @Test
+    fun fuel_withoutTankLevel_onlyMoreThanAFullTankIsRejected() {
+        assertFalse(apiTrip(25.7, 1500.0, null, null, null).fuelRejected)
+        val t = apiTrip(25.7, 5649.76, null, null, null)
+        assertTrue(t.fuelRejected)
+        assertNull(t.fuelLiters)
+    }
+
+    @Test
+    fun fuel_checkIsSkippedWithoutTank() {
+        val t = Trip.parse(JSONObject().put("key", "f").put("raw", JSONObject().put("id", "f")
+            .put("energyConsumptions", JSONArray().put(JSONObject().put("type", "Fuel").put("consumption", 5649.76)))))
+        assertEquals(t, t.checkFuel(0.0))
     }
 }
