@@ -20,6 +20,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Contrast
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import com.astraconnect.app.data.ThemeMode
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.ViewWeek
 import androidx.compose.material.icons.filled.Widgets
@@ -338,6 +344,27 @@ fun WidgetSettings() {
             "Fünf Widgets auf dem Startbildschirm: Fahrzeug, Laden, Steuerung, Reichweite und Letzte Fahrt. " +
                 "Die Steuer-Tasten brauchen die eingerichtete Fernsteuerung. Bei mehreren Fahrzeugen im Konto wählst du " +
                 "beim Platzieren, welches Fahrzeug ein Widget zeigt – ab Android 12 lässt sich das über „Widget bearbeiten“ ändern.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun ThemeSettings(vm: AppViewModel) {
+    SectionCard("Darstellung", Icons.Filled.Contrast) {
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+            ThemeMode.entries.forEachIndexed { i, m ->
+                SegmentedButton(
+                    selected = vm.ui.themeMode == m,
+                    onClick = { vm.setThemeMode(m) },
+                    shape = SegmentedButtonDefaults.itemShape(i, ThemeMode.entries.size),
+                ) { Text(m.label) }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            "„System“ folgt dem hellen bzw. dunklen Modus des Handys. Die Widgets auf dem Startbildschirm folgen immer dem System.",
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }

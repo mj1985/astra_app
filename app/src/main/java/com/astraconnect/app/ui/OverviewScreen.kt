@@ -31,6 +31,9 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Thermostat
+import androidx.compose.material.icons.filled.Air
+import androidx.compose.material.icons.filled.OilBarrel
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -236,6 +239,16 @@ fun OverviewScreen(vm: AppViewModel, onNavigate: (Dest) -> Unit) {
                 SectionCard("Fahrzeugzustand", Icons.Filled.Speed) {
                     InfoRow("Zündung", s.ignitionLabel, icon = Icons.Filled.PowerSettingsNew)
                     InfoRow("Außentemperatur", s.outsideTempC.num(0, "°C"), icon = Icons.Filled.Thermostat)
+                    s.engineTemps?.takeIf { pt.hasFuel }?.let { e ->
+                        e.coolantC?.let { InfoRow("Kühlmittel", it.num(0, "°C"), icon = Icons.Filled.WaterDrop) }
+                        e.oilC?.let { InfoRow("Motoröl", it.num(0, "°C"), icon = Icons.Filled.OilBarrel) }
+                        e.intakeAirC?.let { InfoRow("Ansaugluft", it.num(0, "°C"), icon = Icons.Filled.Air) }
+                        Text(
+                            "Motortemperaturen: Stand ${e.at.dateTime()} (${e.at.ago()})",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     InfoRow("Vorklimatisierung", preconditioningLabel(s.preconditioning), icon = Icons.Filled.AcUnit)
                     if (s.alerts.isNotEmpty()) {
                         HorizontalDivider(Modifier.padding(vertical = 6.dp))

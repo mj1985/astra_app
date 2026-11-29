@@ -70,6 +70,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 }
             }
         }
+        item { ThemeSettings(vm) }
         item { BottomBarSettings(vm) }
         item { WidgetSettings() }
         item { CostSettings(vm) }

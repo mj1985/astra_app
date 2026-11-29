@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.astraconnect.app.data.AppSettings
+import com.astraconnect.app.data.ThemeMode
 import com.astraconnect.app.data.Backup
 import com.astraconnect.app.data.CategoryRule
 import com.astraconnect.app.data.ChargeLimit
@@ -127,6 +128,7 @@ data class UiState(
     val chargeEntries: List<ChargeEntry> = emptyList(),
     /** Leiste unten (Ziel-Namen), null = Standard. */
     val bottomBar: List<String>? = null,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     /** Ladelimit der App. */
     val chargeLimit: ChargeLimitPrefs = ChargeLimitPrefs(false, ChargeLimitPrefs.DEFAULT_PCT),
     /** Selbst eingetragener Wartungstermin des Fahrzeugs (Vorrang vor der API). */
@@ -186,6 +188,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             backupFolder = settings.backupTreeUri,
             lastBackup = settings.lastBackupAt,
             bottomBar = settings.bottomBar,
+            themeMode = settings.themeMode,
         )
     )
         private set
@@ -477,6 +480,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui = ui.copy(bottomBar = items)
     }
 
+    fun setThemeMode(m: ThemeMode) {
+        settings.themeMode = m
+        ui = ui.copy(themeMode = m)
+    }
+
     // ------------------------------------------------------------------ Orte & Regeln
 
     fun placeName(p: LatLon?): String? = PlaceBook.placeAt(ui.places, p)?.name
@@ -601,7 +609,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importBackup(uri: Uri) = viewModelScope.launch {
         ui = ui.copy(backupInfo = runCatching {
             val r = withContext(Dispatchers.IO) { backup.readFrom(uri) }
-            ui = loadVehicleData(ui.copy(prices = settings.prices, bottomBar = settings.bottomBar))
+            ui = loadVehicleData(ui.copy(prices = settings.prices, bottomBar = settings.bottomBar, themeMode = settings.themeMode))
             reloadPlaces()
             recomputeBattery()
             "Wiederhergestellt: ${r.summary}"

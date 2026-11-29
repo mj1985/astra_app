@@ -81,6 +81,38 @@ data class ChargingInfo(
     val isCharging get() = status.equals("InProgress", true)
 }
 
+/**
+ * Motortemperaturen aus `engines[].extension.thermic` – die myOpel-App liest sie nicht, die Felder
+ * stammen aus homeassistant-stellantis-vehicles. Viele Autos melden 215 °C oder −40/−39 °C: Das sind
+ * Platzhalter für „kein Wert“ (Rohbyte 0xFF bzw. 0x00/0x01 mit −40 °C Versatz) und werden verworfen.
+ * Der Zeitstempel kann Monate alt sein, wenn das Auto die Werte nicht mehr schickt.
+ */
+data class EngineTemps(
+    val coolantC: Double?,
+    val oilC: Double?,
+    /** Ansaugluft des Motors – nicht die Außentemperatur ([VehicleStatus.outsideTempC]). */
+    val intakeAirC: Double?,
+    val at: Instant?,
+) {
+    companion object {
+        /** null für Platzhalter und Unmögliches. */
+        internal fun valid(v: Double?): Double? = v?.takeIf { it > -39.0 && it < 200.0 }
+
+        /** null, wenn das Auto keinen einzigen gültigen Wert liefert. */
+        fun parse(json: JSONObject): EngineTemps? {
+            val engine = json.arr("engines").objects().firstOrNull { it.pathObj("extension", "thermic") != null } ?: return null
+            val th = engine.pathObj("extension", "thermic")
+            val t = EngineTemps(
+                coolantC = valid(th.pathNum("coolant", "temp")),
+                oilC = valid(th.pathNum("oil", "temp")),
+                intakeAirC = valid(th.pathNum("air", "temp")),
+                at = parseInstant(engine.str("createdAt") ?: engine.str("updatedAt")),
+            )
+            return t.takeIf { it.coolantC != null || it.oilC != null || it.intakeAirC != null }
+        }
+    }
+}
+
 data class VehicleStatus(
     val updatedAt: Instant?,
     val mileageKm: Double?,
@@ -107,6 +139,7 @@ data class VehicleStatus(
     val moving: Boolean?,
     val preconditioning: String?,
     val alerts: List<String>,
+    val engineTemps: EngineTemps? = null,
 ) {
     val totalRangeKm: Double?
         get() = if (electricRangeKm == null && fuelRangeKm == null) null
@@ -236,6 +269,7 @@ data class VehicleStatus(
                     "preconditionning.airConditioning.status"
                 ),
                 alerts = alerts,
+                engineTemps = EngineTemps.parse(json),
             )
         }
     }

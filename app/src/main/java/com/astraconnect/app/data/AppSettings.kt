@@ -15,6 +15,18 @@ data class Prices(
     fun electricCost(kwhFromBattery: Double) = kwhFromBattery * (1 + chargeLossPct / 100.0) * powerPerKwh
 }
 
+/** Hell, Dunkel oder wie das System. */
+enum class ThemeMode(val label: String) {
+    LIGHT("Hell"),
+    DARK("Dunkel"),
+    SYSTEM("System"),
+    ;
+
+    companion object {
+        fun of(name: String?) = entries.firstOrNull { it.name == name } ?: SYSTEM
+    }
+}
+
 /** Welche Benachrichtigungen gewünscht sind. */
 data class NotifyPrefs(
     val chargeDone: Boolean = true,
@@ -147,6 +159,10 @@ class AppSettings(context: Context) {
         get() = prefs.getString("bottom_bar", null)?.split(',')?.filter { it.isNotBlank() }
         set(v) = prefs.edit().putString("bottom_bar", v?.joinToString(",")).apply()
 
+    var themeMode: ThemeMode
+        get() = ThemeMode.of(prefs.getString("theme", null))
+        set(v) = prefs.edit().putString("theme", v.name).apply()
+
     /** Ordner (SAF-Baum-URI) für die automatische Sicherung, null = aus. */
     var backupTreeUri: String?
         get() = prefs.getString("backup_tree", null)
@@ -160,9 +176,11 @@ class AppSettings(context: Context) {
     fun toJson(): JSONObject = JSONObject()
         .put("price_fuel", prices.fuelPerLiter).put("price_power", prices.powerPerKwh).put("charge_loss", prices.chargeLossPct)
         .put("bottom_bar", bottomBar?.joinToString(",") ?: JSONObject.NULL)
+        .put("theme", themeMode.name)
 
     fun restore(o: JSONObject) {
         o.str("bottom_bar")?.let { s -> bottomBar = s.split(',').filter { it.isNotBlank() } }
+        o.str("theme")?.let { themeMode = ThemeMode.of(it) }
         prices = Prices(
             o.num("price_fuel") ?: prices.fuelPerLiter,
             o.num("price_power") ?: prices.powerPerKwh,

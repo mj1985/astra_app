@@ -1,5 +1,6 @@
 package com.astraconnect.app.ui
 
+import com.astraconnect.app.ui.theme.LocalDarkTheme
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
@@ -9,7 +10,6 @@ import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.drawable.BitmapDrawable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -183,7 +183,7 @@ private fun OsmMap(
 ) {
     val applied = remember { arrayOfNulls<Any>(1) }
     val ctx = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    val dark = LocalDarkTheme.current
     val accent = MaterialTheme.colorScheme.primary.toArgb()
     val ring = MaterialTheme.colorScheme.surface.toArgb()
     val icons = remember(accent, ring) { MapIcons(ctx, accent, ring) }

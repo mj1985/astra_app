@@ -1,9 +1,9 @@
 package com.astraconnect.app.ui
 
+import com.astraconnect.app.ui.theme.LocalDarkTheme
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -57,8 +57,8 @@ import kotlin.math.pow
  * Stufe). Die Zuordnung ist überall gleich: Strom = Blau, Kraftstoff = Orange.
  */
 object ChartColors {
-    val electric: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFF3987E5) else Color(0xFF2A78D6)
-    val fuel: Color @Composable get() = if (isSystemInDarkTheme()) Color(0xFFD95926) else Color(0xFFEB6834)
+    val electric: Color @Composable get() = if (LocalDarkTheme.current) Color(0xFF3987E5) else Color(0xFF2A78D6)
+    val fuel: Color @Composable get() = if (LocalDarkTheme.current) Color(0xFFD95926) else Color(0xFFEB6834)
     /** Neutral für „ohne Angabe“ – bewusst keine Kategorie-Farbe. */
     val unknown: Color @Composable get() = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
 }

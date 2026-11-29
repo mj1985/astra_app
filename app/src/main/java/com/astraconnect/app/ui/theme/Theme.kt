@@ -5,7 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import com.astraconnect.app.data.ThemeMode
 
 val Lightning = Color(0xFFF7FF14)
 val Ok = Color(0xFF2E9E5B)
@@ -35,7 +39,22 @@ private val Light = lightColorScheme(
     surface = Color(0xFFF8F8F2),
 )
 
+/** Ob die App gerade dunkel dargestellt wird – statt [isSystemInDarkTheme], das die eigene Wahl nicht kennt. */
+val LocalDarkTheme = staticCompositionLocalOf { false }
+
+/** Dunkel dargestellt? Folgt bei [ThemeMode.SYSTEM] dem System. */
 @Composable
-fun AstraTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+@ReadOnlyComposable
+fun ThemeMode.isDark(): Boolean = when (this) {
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+}
+
+@Composable
+fun AstraTheme(mode: ThemeMode = ThemeMode.SYSTEM, content: @Composable () -> Unit) {
+    val dark = mode.isDark()
+    CompositionLocalProvider(LocalDarkTheme provides dark) {
+        MaterialTheme(colorScheme = if (dark) Dark else Light, content = content)
+    }
 }

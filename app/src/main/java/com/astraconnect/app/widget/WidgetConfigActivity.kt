@@ -22,6 +22,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.astraconnect.app.data.AppSettings
 import com.astraconnect.app.data.CarModels
 import com.astraconnect.app.data.Garage
 import com.astraconnect.app.ui.theme.AstraTheme
@@ -51,8 +52,9 @@ class WidgetConfigActivity : ComponentActivity() {
         }
 
         val current = WidgetVehicles.chosen(this, widgetId)
+        val theme = AppSettings(this).themeMode
         setContent {
-            AstraTheme {
+            AstraTheme(theme) {
                 Surface(color = MaterialTheme.colorScheme.surface) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp)) {
                         Text(
