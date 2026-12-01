@@ -57,6 +57,38 @@ Für diese Fahrt berechnet die App dann keinen Akku-Verbrauch und zeigt auch kei
 
 </details>
 
+<details>
+<summary><b>Mehrere Fahrzeuge im Konto: Wie wechsle ich das Fahrzeug?</b></summary>
+
+In der Übersicht (unten „Start“) auf den Fahrzeugnamen unter dem Fahrzeugbild tippen und im Menü das
+gewünschte Fahrzeug wählen. Der kleine Pfeil neben dem Namen erscheint nur, wenn das Konto mehrere Fahrzeuge hat.
+Die App zeigt sofort den zuletzt gespeicherten Stand des Fahrzeugs und holt dann neue Daten.
+
+Die Auswahl gibt es auch, wenn für ein Fahrzeug noch keine Daten geladen sind. Ein Tipp auf ein Widget, das
+fest zu einem Fahrzeug gehört, öffnet die App direkt mit diesem Fahrzeug.
+
+Widgets mit der Einstellung „Dem in der App gewählten Fahrzeug folgen“ und die Uhr wechseln mit. Widgets mit
+festem Fahrzeug bleiben bei ihrem Fahrzeug.
+
+</details>
+
+<details>
+<summary><b>Laden: Wie bekomme ich den aktuellen Akkustand, während das Auto lädt?</b></summary>
+
+Die App zeigt den Stand, den das Auto zuletzt an Opel gemeldet hat. Wie alt er ist, steht in der Übersicht
+unter dem Fahrzeugnamen.
+
+1. **Neu laden:** In der Übersicht nach unten ziehen oder oben auf das Aktualisieren-Symbol tippen. Das holt den
+   letzten Stand vom Opel-Server, aber nur so aktuell, wie das Auto ihn gemeldet hat.
+2. **Auto wecken:** Ist der Stand zu alt, unter „Fernsteuerung“ (unten „Steuern“) auf „Status holen“ tippen. Das
+   Auto sendet dann frische Daten, und die App lädt sie kurz nach der Bestätigung selbst neu. Das geht höchstens
+   6× in 20 Minuten und braucht die eingerichtete Fernsteuerung.
+
+Die Restladezeit im Ladebalken zählt die App selbst herunter. Der Prozentwert ändert sich erst mit neuen Daten
+vom Auto.
+
+</details>
+
 ## Login
 
 1. App starten → **Land** des MyOpel-Kontos wählen (Standard: Deutschland). Das Land bestimmt
