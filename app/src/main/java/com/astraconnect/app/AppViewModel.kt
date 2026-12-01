@@ -36,6 +36,7 @@ import com.astraconnect.app.data.BatteryUse
 import com.astraconnect.app.data.EnergyLog
 import com.astraconnect.app.data.LatLon
 import com.astraconnect.app.data.NavTarget
+import com.astraconnect.app.data.CarCatalog
 import com.astraconnect.app.data.Powertrain
 import com.astraconnect.app.data.VehicleProfile
 import com.astraconnect.app.data.RemoteCommand
@@ -97,7 +98,7 @@ data class UiState(
     // Akku-Verbrauch
     val battery: Map<String, BatteryUse> = emptyMap(),
     /** Antriebsart, Akku- und Tankgröße. */
-    val profile: VehicleProfile = VehicleProfile.resolve(null, null, null, null, null),
+    val profile: VehicleProfile = VehicleProfile.resolve(null, null, null, null, null, null),
     val backgroundEnabled: Boolean = true,
     val snapshotCount: Int = 0,
     val lastSnapshot: Instant? = null,
@@ -541,10 +542,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui = ui.copy(prices = p)
     }
 
-    /** null = wieder aus Modellliste bzw. Standard. Gilt für das gewählte Fahrzeug. */
+    /** null = wieder aus dem Modell bzw. Standard. Gilt für das gewählte Fahrzeug. */
     fun setTankLiters(l: Double?) {
         if (l != null && l !in 10.0..150.0) return
         vehicleSettings.tankLitersManual = l
+        updateProfile()
+    }
+
+    /** Modell des gewählten Fahrzeugs: eine [CarVariant.id] oder [CarCatalog.OTHER] (Werte selbst eintragen). */
+    fun setModel(id: String) {
+        vehicleSettings.modelId = id
         updateProfile()
     }
 
@@ -567,7 +574,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun resolveProfile(vehicle: Vehicle? = ui.vehicle, status: VehicleStatus? = ui.status): VehicleProfile {
         val vs = vehicleSettings
-        return VehicleProfile.resolve(vs.powertrainManual, vs.capacityKwhManual, vs.tankLitersManual, vehicle?.vin, status)
+        val p = VehicleProfile.resolve(vs.powertrainManual, vs.capacityKwhManual, vs.tankLitersManual, vs.modelId, vehicle?.vin, status)
+        // Eindeutig aus eigenen Akku-/Tankwerten erkannt → als gewählt speichern, damit spätere Änderungen
+        // dieser Werte (z. B. nachlassender Akku) nicht wieder die Modellfrage auslösen
+        if (p.modelFromOwnValues) p.model?.let { vs.modelId = it.id }
+        return p
     }
 
     /** Profil neu bestimmen; bei geänderter Kapazität Verbräuche neu rechnen, Widgets nachziehen. */
@@ -653,7 +664,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Widgets.updateAll(getApplication())
     }
 
-    /** null = wieder aus Modellliste bzw. Standard. Gilt für das gewählte Fahrzeug. */
+    /** null = wieder aus dem Modell bzw. Standard. Gilt für das gewählte Fahrzeug. */
     fun setCapacity(kwh: Double?) {
         if (kwh != null && kwh !in 1.0..150.0) return
         vehicleSettings.capacityKwhManual = kwh

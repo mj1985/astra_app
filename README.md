@@ -138,7 +138,7 @@ Beispieldaten, die auch auf einem Handy-Emulator läuft:
 ## Lizenz
 
 GPL-3.0 – siehe [LICENSE](LICENSE). Teile sind aus Open-Source-Projekten übernommen bzw. portiert:
-[psa_car_controller](https://github.com/flobz/psa_car_controller) (GPL-3.0; OTP-Erzeugung, Modellliste `car_models.yml`)
+[psa_car_controller](https://github.com/flobz/psa_car_controller) (GPL-3.0; OTP-Erzeugung, Akku- und Tankgrößen aus `car_models.yml`)
 und [homeassistant-stellantis-vehicles](https://github.com/andreadegiovine/homeassistant-stellantis-vehicles)
 (MIT, Copyright (c) 2023 andreadegiovine; Lizenztext dort; Märkte, Client-IDs und Client-Secrets aus `configs.json`).
 

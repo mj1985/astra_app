@@ -73,11 +73,14 @@ object Garage {
         return list.firstOrNull { it.id == id } ?: if (id == UNASSIGNED || id == selectedId(ctx)) list.firstOrNull() else null
     }
 
-    /** Anzeigename: eigener Name aus dem Opel-Konto, sonst das Modell, sonst „Mein Opel“. */
-    fun displayName(vehicle: Vehicle?, model: CarModel? = CarModels.find(vehicle?.vin)): String =
-        vehicle?.label?.takeIf { it.isNotBlank() } ?: model?.let { "Opel ${it.name}" } ?: "Mein Opel"
+    /** Anzeigename: eigener Name aus dem Opel-Konto, sonst das Modell, sonst die Baureihe laut VIN, sonst „Mein Opel“. */
+    fun displayName(vehicle: Vehicle?, model: CarVariant?): String =
+        vehicle?.label?.takeIf { it.isNotBlank() }
+            ?: model?.let { "Opel ${it.name}" }
+            ?: CarCatalog.family(vehicle?.vin)?.let { "Opel $it" }
+            ?: "Mein Opel"
 
-    fun name(ctx: Context, id: String): String = displayName(vehicle(ctx, id))
+    fun name(ctx: Context, id: String): String = displayName(vehicle(ctx, id), VehicleProfile.load(ctx, id).model)
 
     /** Mehr als ein Fahrzeug im Konto (dann nennen Benachrichtigungen das Fahrzeug). */
     fun multiple(ctx: Context): Boolean = vehicles(ctx).size > 1

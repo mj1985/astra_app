@@ -19,10 +19,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import com.astraconnect.app.AppViewModel
-import com.astraconnect.app.data.CarModels
+import com.astraconnect.app.data.VehicleProfile
 import com.astraconnect.app.data.Garage
 
 /**
@@ -33,6 +34,7 @@ import com.astraconnect.app.data.Garage
 fun VehicleSwitcher(vm: AppViewModel) {
     val ui = vm.ui
     val multiple = ui.vehicles.size > 1
+    val ctx = LocalContext.current
     var open by remember { mutableStateOf(false) }
     Box {
         Row(
@@ -45,7 +47,7 @@ fun VehicleSwitcher(vm: AppViewModel) {
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             ui.vehicles.forEach { v ->
                 val selected = v.id == ui.vehicle?.id
-                val model = CarModels.find(v.vin)
+                val model = VehicleProfile.load(ctx, v.id).model
                 DropdownMenuItem(
                     text = {
                         Text(

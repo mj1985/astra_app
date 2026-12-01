@@ -23,7 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.astraconnect.app.data.AppSettings
-import com.astraconnect.app.data.CarModels
+import com.astraconnect.app.data.VehicleProfile
 import com.astraconnect.app.data.Garage
 import com.astraconnect.app.ui.theme.AstraTheme
 
@@ -63,7 +63,7 @@ class WidgetConfigActivity : ComponentActivity() {
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                         )
                         vehicles.forEach { v ->
-                            val model = CarModels.find(v.vin)
+                            val model = VehicleProfile.load(this@WidgetConfigActivity, v.id).model
                             ListItem(
                                 headlineContent = { Text(Garage.displayName(v, model)) },
                                 supportingContent = {

@@ -17,6 +17,16 @@ class PowertrainTest {
 
     private val astraPhevVin = "VXKF3DGXTP1234567"
 
+    /** Astra Electric mit Modelljahr-Code [year] an Stelle 10. */
+    private fun astraEvVin(year: Char) = "VXKFMZKWZ${year}1234567"
+
+    /** Astra-Facelift (Modelljahr 2026, erfundene Seriennummern): Elektro und Mild-Hybrid. */
+    private val astraEvFaceliftVin = astraEvVin('T')
+    private val astraMhevFaceliftVin = "VXKFPHPYZT1234567"
+
+    /** Corsa Electric 2023 – das Jahr passt zu Corsa-e und Corsa Electric. */
+    private val corsaEv2023Vin = "VXKUHZKWZP1234567"
+
     @Test
     fun detectsPowertrainFromReportedEnergies() {
         assertEquals(Powertrain.PHEV, Powertrain.fromStatus(status(80.0, 50.0)))
@@ -27,28 +37,154 @@ class PowertrainTest {
     }
 
     @Test
-    fun astraPhev_keepsPreviousDefaults() {
-        val p = VehicleProfile.resolve(null, null, null, astraPhevVin, status(80.0, 50.0))
+    fun astraPhev_preselectedFromVinAndStatus_keepsPreviousSizes() {
+        val p = VehicleProfile.resolve(null, null, null, null, astraPhevVin, status(80.0, 50.0))
         assertEquals(Powertrain.PHEV, p.powertrain)
         assertEquals(ProfileSource.STATUS, p.source)
-        assertEquals("Astra L Hybrid", p.model?.name)
+        assertEquals("astra-l-phev", p.model?.id)
+        assertFalse(p.modelConfirmed) // nur vorausgewählt – die Übersicht fragt nach
         assertEquals(10.2, p.capacityKwh, 1e-9) // 12,4 brutto × 0,82
         assertEquals(42.0, p.tankLiters, 1e-9)
         assertFalse(p.capacityManual)
     }
 
     @Test
-    fun electricModel_usesListCapacity_andHasNoTank() {
-        val p = VehicleProfile.resolve(null, null, null, "VXKUHZKX00000000", null)
+    fun chosenModel_givesPowertrainAndSizes_withoutStatus() {
+        val p = VehicleProfile.resolve(null, null, null, "corsa-f-ev-46", "VXKUHZKX00000000", null)
         assertEquals(Powertrain.BEV, p.powertrain)
         assertEquals(ProfileSource.MODEL, p.source)
-        assertEquals(46.0, p.capacityKwh, 1e-9)
+        assertTrue(p.modelConfirmed)
+        assertEquals(46.3, p.capacityKwh, 1e-9)
         assertEquals(0.0, p.tankLiters, 1e-9)
     }
 
     @Test
+    fun astraElectric_faceliftByModelYear() {
+        val before = CarCatalog.candidates(astraEvVin('S'), Powertrain.BEV) // 2025
+        assertEquals("astra-l-ev", before.preselected?.id)
+        assertEquals(50.8, before.preselected?.usableKwh)
+
+        val facelift = VehicleProfile.resolve(null, null, null, null, astraEvFaceliftVin, status(80.0, null))
+        assertEquals("astra-l-ev-fl", facelift.model?.id)
+        assertFalse(facelift.modelConfirmed) // nur vorausgewählt – die Übersicht fragt nach
+        assertEquals(55.4, facelift.capacityKwh, 1e-9)
+
+        // Vorgänger bleibt als zweite Wahl in der Liste
+        assertEquals(listOf("astra-l-ev-fl", "astra-l-ev"), CarCatalog.candidates(astraEvFaceliftVin, Powertrain.BEV).variants.map { it.id })
+    }
+
+    @Test
+    fun astraMildHybrid_countsAsCombustion() {
+        val p = VehicleProfile.resolve(null, null, null, null, astraMhevFaceliftVin, status(null, 60.0))
+        assertEquals(Powertrain.ICE, p.powertrain)
+        assertEquals("astra-l", p.model?.id)
+        assertEquals(52.0, p.tankLiters, 1e-9)
+    }
+
+    @Test
+    fun mokka_electricVariantsByYear() {
+        fun mokkaEv(year: Char) = "VXKUKZKWZ${year}1234567"
+        assertEquals("mokka-b-ev-48", CarCatalog.candidates(mokkaEv('M'), Powertrain.BEV).preselected?.id) // 2021
+        assertNull(CarCatalog.candidates(mokkaEv('R'), Powertrain.BEV).preselected) // 2024: beide gebaut
+        assertEquals("mokka-b-ev-51", CarCatalog.candidates(mokkaEv('S'), Powertrain.BEV).preselected?.id) // 2025
+        // Eigener Wert 46,3 kWh entscheidet auch im Überschneidungsjahr
+        val own = VehicleProfile.resolve(null, 46.3, null, null, mokkaEv('R'), status(80.0, null))
+        assertTrue(own.modelConfirmed)
+        assertEquals("mokka-b-ev-48", own.model?.id)
+    }
+
+    @Test
+    fun corsa_combustionTankDecidesVariant() {
+        val vin = "VXKUPHNSZP1234567" // 2023: alle drei Verbrenner möglich
+        assertNull(CarCatalog.candidates(vin, Powertrain.ICE).preselected)
+        assertEquals(3, CarCatalog.candidates(vin, Powertrain.ICE).variants.size)
+        assertEquals("corsa-f-15d", VehicleProfile.resolve(null, null, 41.0, null, vin, status(null, 60.0)).model?.id)
+        assertEquals("corsa-f-12t", CarCatalog.candidates("VXKUPHNSZS1234567", Powertrain.ICE).preselected?.id) // 2025
+    }
+
+    @Test
+    fun ambiguousYear_usesDefaultUntilChosen() {
+        assertEquals(setOf("corsa-f-ev-46", "corsa-f-ev-48"), CarCatalog.candidates(corsaEv2023Vin, Powertrain.BEV).variants.take(2).map { it.id }.toSet())
+
+        val open = VehicleProfile.resolve(null, null, null, null, corsaEv2023Vin, status(80.0, null))
+        assertNull(open.model)
+        assertEquals(VehicleProfile.DEFAULT_BEV_KWH, open.capacityKwh, 1e-9)
+
+        val chosen = VehicleProfile.resolve(null, null, null, "corsa-f-ev-48", corsaEv2023Vin, status(80.0, null))
+        assertEquals(48.1, chosen.capacityKwh, 1e-9)
+        assertTrue(chosen.modelConfirmed)
+    }
+
+    @Test
+    fun ownValues_matchingExactlyOneModel_confirmWithoutAsking() {
+        // Facelift-Wert eingetragen, VIN-Jahr spräche für den Vorgänger → die eigenen Werte entscheiden
+        val ev = VehicleProfile.resolve(null, 55.4, null, null, astraEvVin('S'), status(80.0, null))
+        assertEquals("astra-l-ev-fl", ev.model?.id)
+        assertTrue(ev.modelConfirmed)
+        assertTrue(ev.modelFromOwnValues)
+
+        val phev = VehicleProfile.resolve(null, 10.2, 42.0, null, astraPhevVin, status(80.0, 50.0))
+        assertEquals("astra-l-phev", phev.model?.id)
+        assertTrue(phev.modelConfirmed)
+
+        // Nur der Tank eingetragen reicht auch, wenn er eindeutig ist
+        val ice = VehicleProfile.resolve(null, null, 52.0, null, astraMhevFaceliftVin, status(null, 60.0))
+        assertEquals("astra-l", ice.model?.id)
+        assertTrue(ice.modelConfirmed)
+    }
+
+    @Test
+    fun ownValues_matchingNoModel_askWithOtherPreselected() {
+        val p = VehicleProfile.resolve(null, 50.0, null, null, astraEvVin('S'), status(80.0, null))
+        assertFalse(p.modelConfirmed)
+        assertNull(p.model)
+        assertTrue(p.candidates.ownValuesFitNone)
+        assertEquals(50.0, p.capacityKwh, 1e-9) // eigener Wert gilt weiter
+    }
+
+    @Test
+    fun ownValues_forEnergyTheCarLacks_areIgnored() {
+        // Verbrenner mit altem Akkuwert aus früherer Einstellung → wie ohne eigene Werte
+        val p = VehicleProfile.resolve(null, 10.2, null, null, astraMhevFaceliftVin, status(null, 60.0))
+        assertEquals("astra-l", p.model?.id)
+        assertFalse(p.modelConfirmed)
+        assertFalse(p.candidates.ownValuesFitNone)
+    }
+
+    @Test
+    fun chosenModel_beatsOwnValues_butValuesStillApply() {
+        val p = VehicleProfile.resolve(null, 55.4, null, "astra-l-ev", astraEvVin('S'), status(80.0, null))
+        assertEquals("astra-l-ev", p.model?.id)
+        assertFalse(p.modelFromOwnValues)
+        assertEquals(55.4, p.capacityKwh, 1e-9)
+    }
+
+    @Test
+    fun otherChoice_isConfirmed_andDoesNotGuess() {
+        val p = VehicleProfile.resolve(null, null, null, CarCatalog.OTHER, astraPhevVin, status(80.0, 50.0))
+        assertTrue(p.modelConfirmed)
+        assertNull(p.model)
+        assertEquals(VehicleProfile.DEFAULT_PHEV_KWH, p.capacityKwh, 1e-9)
+        assertEquals(VehicleProfile.DEFAULT_TANK_L, p.tankLiters, 1e-9)
+    }
+
+    @Test
+    fun unknownStoredModel_asksAgain() {
+        val p = VehicleProfile.resolve(null, null, null, "gibt-es-nicht-mehr", astraPhevVin, status(80.0, 50.0))
+        assertFalse(p.modelConfirmed)
+        assertEquals("astra-l-phev", p.model?.id) // wieder die Vorauswahl
+    }
+
+    @Test
+    fun unknownFamily_offersAllOfPowertrain_withoutPreselection() {
+        val c = CarCatalog.candidates("XXXXXXXXXR1234567", Powertrain.PHEV)
+        assertNull(c.preselected)
+        assertEquals(CarCatalog.VARIANTS.filter { it.powertrain == Powertrain.PHEV }.toSet(), c.variants.toSet())
+    }
+
+    @Test
     fun manualValuesWin() {
-        val p = VehicleProfile.resolve(Powertrain.ICE, 9.0, 55.0, astraPhevVin, status(80.0, 50.0))
+        val p = VehicleProfile.resolve(Powertrain.ICE, 9.0, 55.0, null, astraPhevVin, status(80.0, 50.0))
         assertEquals(Powertrain.ICE, p.powertrain)
         assertEquals(ProfileSource.MANUAL, p.source)
         assertEquals(0.0, p.capacityKwh, 1e-9) // Verbrenner: keine Antriebsbatterie
@@ -58,18 +194,30 @@ class PowertrainTest {
 
     @Test
     fun modelSizesOnlyWhenPowertrainMatches() {
-        // Liste sagt Plug-in-Hybrid, selbst gewählt ist Elektroauto → Standard statt Listenwert
-        val p = VehicleProfile.resolve(Powertrain.BEV, null, null, astraPhevVin, null)
+        // Gewählt ist ein Plug-in-Hybrid, als Antrieb selbst Elektroauto → Standard statt Modellwert
+        val p = VehicleProfile.resolve(Powertrain.BEV, null, null, "astra-l-phev", astraPhevVin, null)
         assertEquals(VehicleProfile.DEFAULT_BEV_KWH, p.capacityKwh, 1e-9)
     }
 
     @Test
     fun unknownCar_defaultsToPhev() {
-        val p = VehicleProfile.resolve(null, null, null, "XXXXXXXXXX", null)
+        val p = VehicleProfile.resolve(null, null, null, null, "XXXXXXXXXX", null)
         assertEquals(Powertrain.PHEV, p.powertrain)
         assertEquals(ProfileSource.DEFAULT, p.source)
         assertNull(p.model)
         assertEquals(VehicleProfile.DEFAULT_PHEV_KWH, p.capacityKwh, 1e-9)
         assertEquals(VehicleProfile.DEFAULT_TANK_L, p.tankLiters, 1e-9)
+    }
+
+    @Test
+    fun catalog_idsUnique_andVinDecoding() {
+        assertEquals(CarCatalog.VARIANTS.size, CarCatalog.VARIANTS.map { it.id }.toSet().size)
+        assertEquals(2023, CarCatalog.modelYear(astraPhevVin))
+        assertNull(CarCatalog.modelYear("VXKF3DGXTP")) // unvollständig
+        assertEquals("Astra", CarCatalog.family(astraPhevVin))
+        assertEquals("Mokka", CarCatalog.family("VXKUKZKX12345678"))
+        assertEquals("Mokka", CarCatalog.family("VXKUSHNSZS1234567")) // Benziner / Mild-Hybrid
+        assertEquals("Corsa", CarCatalog.family("VXKUPHNEKM1234567"))
+        assertNull(CarCatalog.family("W0VXXXXXXXX"))
     }
 }

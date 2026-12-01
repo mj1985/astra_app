@@ -77,30 +77,47 @@ internal fun NumberField(label: String, value: String, onChange: (String) -> Uni
     )
 }
 
-/** Antriebsart sowie Akku- und Tankgröße – automatisch erkannt oder selbst gewählt. */
+/** Modell, Antriebsart sowie Akku- und Tankgröße – automatisch erkannt oder selbst gewählt. */
 @Composable
 fun VehicleSettings(vm: AppViewModel) {
     val ui = vm.ui
     val profile = ui.profile
     val pt = profile.powertrain
     val manualPt = pt.takeIf { profile.source == ProfileSource.MANUAL }
+    val chosenId = profile.chosenModelId
     // Werte, die ohne eigene Eingabe gelten würden
-    val auto = VehicleProfile.resolve(manualPt, null, null, ui.vehicle?.vin, ui.status)
+    val auto = VehicleProfile.resolve(manualPt, null, null, chosenId, ui.vehicle?.vin, ui.status)
     var capacity by remember(profile.capacityKwh) { mutableStateOf(String.format(Locale.GERMANY, "%.1f", profile.capacityKwh)) }
     var tank by remember(profile.tankLiters) { mutableStateOf(String.format(Locale.GERMANY, "%.0f", profile.tankLiters)) }
-    val sizeSource = if (auto.model?.powertrain == pt) "laut Modellliste" else "Standardwert"
+    val sizeSource = auto.model?.takeIf { it.powertrain == pt }?.let { "laut ${it.name}" } ?: "Standardwert"
+    // Das gewählte Modell bleibt in der Liste, auch wenn es nicht zu VIN und Antrieb passt
+    val options = profile.candidates.variants.let { list ->
+        val chosen = profile.model?.takeIf { profile.modelConfirmed && it !in list }
+        if (chosen != null) listOf(chosen) + list else list
+    }
 
     // Bei mehreren Fahrzeugen klarstellen, für welches die Angaben gelten
-    val modelLabel = profile.model?.let { "Opel ${it.name}" } ?: "nicht in der Liste"
+    val modelLabel = when {
+        profile.model != null -> "Opel ${profile.model.name}" + if (profile.modelConfirmed) "" else " (vermutet)"
+        profile.modelConfirmed -> "nicht in der Liste"
+        else -> "nicht gewählt"
+    }
     ExpandableSectionCard(
         title = if (ui.vehicles.size > 1) "Fahrzeug · ${ui.vehicleName}" else "Fahrzeug",
         icon = Icons.Filled.DirectionsCar,
         subtitle = "$modelLabel · ${pt.label}",
     ) {
-        InfoRow("Modell (laut VIN)", modelLabel)
+        InfoRow("Modell", modelLabel)
         InfoRow("Antrieb", pt.label)
         InfoRow("Quelle", profile.source.label)
         Spacer(Modifier.height(8.dp))
+        Text("Modell wählen", fontWeight = FontWeight.SemiBold)
+        ModelOptions(options, chosenId) { vm.setModel(it) }
+        Text(
+            "Bestimmt Akku- und Tankgröße. Angeboten werden die Modelle, die zu VIN und Antriebsart passen.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(12.dp))
         Text("Antriebsart", fontWeight = FontWeight.SemiBold)
         (listOf<Powertrain?>(null) + Powertrain.entries).forEach { option ->
             Row(
@@ -126,9 +143,7 @@ fun VehicleSettings(vm: AppViewModel) {
             }
             SizeHint(
                 if (profile.capacityManual) "Eigener Wert. Automatisch wären ${auto.capacityKwh.num(1, "kWh")} ($sizeSource)."
-                else "Automatisch: ${auto.capacityKwh.num(1, "kWh")} ($sizeSource" +
-                    (if (pt == Powertrain.PHEV && auto.model != null) ", ca. 82 % von ${auto.model.batteryKwh.num(1, "kWh")} brutto)" else ")") +
-                    ". Grundlage für Akku-Verbrauch und Ladehistorie.",
+                else "Automatisch: ${auto.capacityKwh.num(1, "kWh")} ($sizeSource). Grundlage für Akku-Verbrauch und Ladehistorie.",
                 showReset = profile.capacityManual,
                 onReset = { vm.setCapacity(null) },
             )

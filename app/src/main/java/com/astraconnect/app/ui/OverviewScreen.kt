@@ -152,6 +152,9 @@ fun OverviewScreen(vm: AppViewModel, onNavigate: (Dest) -> Unit) {
                 }
             }
 
+            // Einmal je Fahrzeug: Modell festlegen (Akku- und Tankgröße)
+            if (!ui.profile.modelConfirmed) item { ModelChoiceCard(vm, onNavigate) }
+
             // Schnellzugriff Fernsteuerung
             item {
                 if (ui.remoteActivated) {

@@ -39,18 +39,23 @@ data class NotifyPrefs(
 )
 
 /**
- * Einstellungen eines Fahrzeugs (SharedPreferences `fahrzeug_<id>`, siehe [Garage]): Antrieb, Akku- und
+ * Einstellungen eines Fahrzeugs (SharedPreferences `fahrzeug_<id>`, siehe [Garage]): Modell, Antrieb, Akku- und
  * Tankgröße, Ladelimit und der zuletzt abgerufene Status.
  */
 class VehicleSettings(context: Context, val vehicleId: String) {
     val prefs: SharedPreferences = Garage.prefs(context, vehicleId)
 
-    /** Selbst eingetragener Tankinhalt; null = aus Modellliste bzw. Standard (siehe [VehicleProfile]). */
+    /** Gewähltes Modell ([CarVariant.id] oder [CarCatalog.OTHER]); null = noch nicht gewählt. */
+    var modelId: String?
+        get() = prefs.getString("model_id", null)
+        set(v) = prefs.edit().apply { if (v == null) remove("model_id") else putString("model_id", v) }.apply()
+
+    /** Selbst eingetragener Tankinhalt; null = aus dem Modell bzw. Standard (siehe [VehicleProfile]). */
     var tankLitersManual: Double?
         get() = if (prefs.contains("tank_l")) prefs.getFloat("tank_l", 0f).toDouble() else null
         set(v) = prefs.edit().apply { if (v == null) remove("tank_l") else putFloat("tank_l", v.toFloat()) }.apply()
 
-    /** Selbst eingetragene nutzbare Akkukapazität; null = aus Modellliste bzw. Standard. */
+    /** Selbst eingetragene nutzbare Akkukapazität; null = aus dem Modell bzw. Standard. */
     var capacityKwhManual: Double?
         get() = if (prefs.contains("capacity_kwh")) prefs.getFloat("capacity_kwh", 0f).toDouble() else null
         set(v) = prefs.edit().apply { if (v == null) remove("capacity_kwh") else putFloat("capacity_kwh", v.toFloat()) }.apply()
@@ -94,6 +99,7 @@ class VehicleSettings(context: Context, val vehicleId: String) {
 
     /** Fahrzeug-Einstellungen für die Datensicherung. */
     fun toJson(): JSONObject = JSONObject()
+        .put("model_id", modelId ?: JSONObject.NULL)
         .put("tank_l", tankLitersManual ?: JSONObject.NULL)
         .put("capacity_kwh", capacityKwhManual ?: JSONObject.NULL)
         .put("powertrain", powertrainManual?.name ?: JSONObject.NULL)
@@ -104,6 +110,7 @@ class VehicleSettings(context: Context, val vehicleId: String) {
 
     /** Liest die Fahrzeug-Felder – auch aus dem gemeinsamen Einstellungsblock älterer Sicherungen. */
     fun restore(o: JSONObject) {
+        o.str("model_id")?.let { modelId = it }
         o.num("tank_l")?.let { tankLitersManual = it }
         o.num("capacity_kwh")?.let { capacityKwhManual = it }
         Powertrain.of(o.str("powertrain"))?.let { powertrainManual = it }
