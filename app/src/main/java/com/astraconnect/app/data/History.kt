@@ -96,7 +96,7 @@ object History {
 
     /**
      * Ladevorgänge aus den Messpunkten: Ein Vorgang beginnt beim letzten Messpunkt vor einem
-     * Anstieg des Ladestands und endet, sobald der Ladestand nicht mehr steigt.
+     * Anstieg des Ladestands und endet, sobald der Ladestand nicht mehr steigt und das Auto nicht mehr lädt.
      */
     fun chargeSessions(snaps: List<EnergySnapshot>, capacityKwh: Double): List<ChargeSession> {
         val s = snaps.filter { it.soc != null }.sortedBy { it.at }
@@ -105,9 +105,9 @@ object History {
         while (i < s.size - 1) {
             if (s[i + 1].soc!! > s[i].soc!! + 0.5) {
                 var j = i + 1
-                while (j + 1 < s.size && s[j + 1].soc!! > s[j].soc!! + 0.2) j++
+                while (j + 1 < s.size && stillCharging(s[j], s[j + 1])) j++
                 val from = s[i].soc!!
-                val to = s[j].soc!!
+                val to = (i..j).maxOf { s[it].soc!! }
                 if (to - from >= 2.0) {
                     out += ChargeSession(
                         start = s[i].at, end = s[j].at, socFrom = from, socTo = to,
@@ -120,6 +120,17 @@ object History {
         }
         return out.sortedByDescending { it.start }
     }
+
+    /** So weit darf der Ladestand zwischen zwei Messpunkten mit „lädt“ sinken, ohne den Ladevorgang zu beenden. */
+    private const val CHARGING_DIP = 1.0
+
+    /**
+     * Gehört [b] noch zum Ladevorgang, der bis [a] lief? Ja, wenn der Ladestand weiter steigt – oder wenn das Auto
+     * bei beiden „lädt“ meldet und der Stand gleich bleibt oder kaum sinkt. Das kommt vor allem nach dem Wecken vor:
+     * Das Auto meldet sich, der Akkustand ist aber noch der alte (der Messpunkt hat die Zeit der Meldung).
+     */
+    private fun stillCharging(a: EnergySnapshot, b: EnergySnapshot): Boolean =
+        b.soc!! > a.soc!! + 0.2 || (a.charging && b.charging && b.soc >= a.soc - CHARGING_DIP)
 
     /**
      * Tankvorgänge: Sprünge im Tankstand um mindestens [minJump] Prozentpunkte – aus den eigenen

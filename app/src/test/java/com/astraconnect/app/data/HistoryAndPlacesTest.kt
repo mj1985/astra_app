@@ -2,6 +2,7 @@ package com.astraconnect.app.data
 
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -40,6 +41,40 @@ class HistoryAndPlacesTest {
     @Test
     fun chargeSession_ignoresNoise() {
         assertTrue(History.chargeSessions(listOf(snap(0, 50.0), snap(15, 51.0), snap(30, 49.0)), 10.0).isEmpty())
+    }
+
+    @Test
+    fun chargeSession_notSplitByWakeUpsWithoutNewLevel() {
+        // Nach dem Wecken: neue Meldung, aber noch der alte Akkustand (bzw. knapp darunter)
+        val snaps = listOf(
+            snap(0, 40.0), snap(10, 40.0, ch = true), snap(25, 45.0, ch = true), snap(28, 45.0, ch = true),
+            snap(31, 44.5, ch = true), snap(45, 50.0, ch = true), snap(47, 50.0, ch = true), snap(60, 55.0, ch = true),
+            snap(75, 60.0), snap(90, 60.0),
+        )
+        val s = History.chargeSessions(snaps, capacityKwh = 10.0).single()
+        assertEquals(at(10), s.start)
+        assertEquals(at(75), s.end)
+        assertEquals(40.0, s.socFrom, 0.0)
+        assertEquals(60.0, s.socTo, 0.0)
+        assertEquals(2.0, s.kwh, 1e-9)
+        assertFalse(s.ongoing)
+    }
+
+    @Test
+    fun chargeSession_ongoingWhileChargingWithoutNewLevel() {
+        val s = History.chargeSessions(listOf(snap(0, 40.0), snap(15, 50.0, ch = true), snap(18, 50.0, ch = true)), 10.0).single()
+        assertTrue(s.ongoing)
+        assertEquals(at(18), s.end)
+    }
+
+    @Test
+    fun chargeSession_pauseStillSplits() {
+        // Am Limit pausiert, Stunden später weitergeladen → zwei Ladevorgänge
+        val snaps = listOf(
+            snap(0, 40.0), snap(15, 50.0, ch = true), snap(30, 60.0),
+            snap(300, 60.0, ch = true), snap(315, 70.0, ch = true), snap(330, 80.0),
+        )
+        assertEquals(listOf(at(300), at(0)), History.chargeSessions(snaps, 10.0).map { it.start })
     }
 
     // ------------------------------------------------------------------ Tanken

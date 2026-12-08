@@ -96,6 +96,9 @@ class CostModel(
     }
 
     companion object {
+        /** So weit darf eine Korrektur vor bzw. nach dem Start eines Ladevorgangs liegen. */
+        private val MATCH: Duration = Duration.ofMinutes(30)
+
         /** Ladeübersicht: erkannte Ladevorgänge plus manuelle Einträge, neueste zuerst. */
         fun chargeRows(
             sessions: List<ChargeSession>,
@@ -116,10 +119,16 @@ class CostModel(
                 else -> prices.powerPerKwh * kwhGrid to CostSource.DEFAULT
             }
 
-            val corrections = entries.filter { !it.manual }
-            val rows = sessions.map { s ->
-                val e = corrections.filter { abs(Duration.between(it.at, s.start).toMinutes()) <= 30 }
-                    .minByOrNull { abs(Duration.between(it.at, s.start).seconds) }
+            // Korrekturen hängen an der Startzeit (±30 Min.) oder liegen im Zeitraum des Ladevorgangs – etwa an einem
+            // Teilstück, solange er noch zerteilt erkannt wurde. Jede gehört zu höchstens einem Ladevorgang.
+            fun distance(e: ChargeEntry, s: ChargeSession) = abs(Duration.between(e.at, s.start).seconds)
+            fun fits(e: ChargeEntry, s: ChargeSession) =
+                !e.at.isBefore(s.start.minus(MATCH)) && !e.at.isAfter(maxOf(s.end, s.start.plus(MATCH)))
+            val bySession = entries.filter { !it.manual }.groupBy { e ->
+                sessions.indices.filter { fits(e, sessions[it]) }.minByOrNull { distance(e, sessions[it]) }
+            }
+            val rows = sessions.mapIndexed { i, s ->
+                val e = bySession[i]?.minByOrNull { distance(it, s) }
                 val place = e?.placeId?.let { id -> places.firstOrNull { it.id == id } } ?: placeAt(s.start)
                 val grid = s.kwh * loss
                 val (cost, src) = price(e, place, grid)

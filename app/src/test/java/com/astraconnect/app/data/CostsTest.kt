@@ -63,6 +63,22 @@ class CostsTest {
     }
 
     @Test
+    fun chargeRows_correctionWithinSession_belongsToOneSessionOnly() {
+        // Korrektur an einem früheren Teilstück (2 h nach dem Start) bleibt beim zusammengefassten Ladevorgang
+        val merged = session(day(1), 5.0)
+        val inside = ChargeEntry("c", day(1).plusSeconds(2 * 3600), manual = false, cost = 3.0)
+        assertEquals(3.0, CostModel.chargeRows(listOf(merged), listOf(inside), emptyList(), places, prices).single().cost, 1e-9)
+
+        // Zwei Ladevorgänge kurz nacheinander: die Korrektur gehört nur zum nächstgelegenen
+        val a = ChargeSession(day(2), day(2).plusSeconds(600), 20.0, 30.0, 1.0, ongoing = false)
+        val b = ChargeSession(day(2).plusSeconds(1200), day(2).plusSeconds(3600), 30.0, 40.0, 1.0, ongoing = false)
+        val e = ChargeEntry("d", b.start, manual = false, cost = 2.0)
+        val rows = CostModel.chargeRows(listOf(a, b), listOf(e), emptyList(), places, prices)
+        assertEquals(listOf("d"), rows.mapNotNull { it.entry?.id })
+        assertEquals(2.0, rows.first { it.start == b.start }.cost, 1e-9)
+    }
+
+    @Test
     fun manualCharge_isAdded_andDrivesTripPowerPrice() {
         val manual = ChargeEntry("m", day(5), manual = true, kwh = 11.0, pricePerKwh = 0.59)
         val rows = CostModel.chargeRows(emptyList(), listOf(manual), emptyList(), places, prices)
