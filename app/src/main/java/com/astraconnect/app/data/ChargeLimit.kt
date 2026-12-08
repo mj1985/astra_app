@@ -7,6 +7,7 @@ import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
@@ -23,12 +24,23 @@ import java.util.concurrent.TimeUnit
 /**
  * Ladelimit der App: Laden pausieren, sobald der Akku [percent] % erreicht.
  * [wakeUp] = die App darf das Auto für frische Daten wecken (aus z. B., wenn schon psa_car_controller weckt).
+ * [wakeEveryMin] = beim Laden regelmäßig wecken, alle so viele Minuten; null = aus. Gilt auch ohne Ladelimit.
  */
-data class ChargeLimitPrefs(val enabled: Boolean, val percent: Int, val wakeUp: Boolean = true) {
+data class ChargeLimitPrefs(
+    val enabled: Boolean,
+    val percent: Int,
+    val wakeUp: Boolean = true,
+    val wakeEveryMin: Int? = null,
+) {
     companion object {
         const val DEFAULT_PCT = 80
         const val MIN_PCT = 50
         const val MAX_PCT = 95
+        /** Wählbare Abstände für [wakeEveryMin]. */
+        val WAKE_EVERY_CHOICES = listOf(12, 20, 30, 60)
+
+        /** Gespeicherter Abstand → [wakeEveryMin]; 0 oder Unbekanntes = aus. */
+        fun wakeEvery(minutes: Int): Int? = minutes.takeIf { it in WAKE_EVERY_CHOICES }
     }
 }
 
@@ -36,8 +48,10 @@ data class ChargeLimitPrefs(val enabled: Boolean, val percent: Int, val wakeUp: 
 data class ChargeLimitState(
     /** In diesem Ladevorgang wurde schon pausiert. */
     val stopSent: Boolean = false,
-    /** Eigene Weckbefehle der letzten 24 Stunden. */
+    /** Weckbefehle des Ladelimits in den letzten 24 Stunden. */
     val wakeups: List<Instant> = emptyList(),
+    /** Regelmäßige Weckbefehle beim Laden ([ChargeLimitPrefs.wakeEveryMin]) in den letzten 24 Stunden. */
+    val regularWakeups: List<Instant> = emptyList(),
     /** Vom Nutzer programmierte Startzeit, bevor die App sie verlegt hat (Stunde, Minute). */
     val originalStart: Pair<Int, Int>? = null,
     val lastPostpone: Instant? = null,
@@ -54,6 +68,9 @@ data class ChargeLimitState(
  *  - **Startzeit verlegen:** Ist der Akku am Limit und naht die programmierte Startzeit, wird sie auf
  *    „gerade eben“ gesetzt – sonst würde das Auto dann weiterladen. Liegt der Akku wieder unter dem Limit
  *    (oder ist das Limit aus), stellt die App die ursprüngliche Startzeit wieder her.
+ *  - **Regelmäßig wecken** (auch ohne Limit): Lädt das Auto und hat es seit [ChargeLimitPrefs.wakeEveryMin]
+ *    Minuten nichts gemeldet, wird es geweckt. Antwortet es auf [MAX_UNANSWERED] Weckbefehle nicht, hört die
+ *    App damit auf, bis wieder ein neuer Stand kommt.
  *
  * Geprüft wird bei jedem Statusabruf (Hintergrund alle 15 Min., App) und zusätzlich zu geschätzten Zeitpunkten.
  */
@@ -62,6 +79,7 @@ object ChargeLimit {
     private const val CHECK_WORK = "charge_limit_check"
     private const val K_SENT = "charge_limit_sent"
     private const val K_WAKEUPS = "charge_limit_wakeups"
+    private const val K_REGULAR_WAKEUPS = "charge_wake_regular"
     private const val K_ORIG = "charge_limit_orig_start"
     private const val K_POSTPONED = "charge_limit_postponed_at"
     private const val K_RESTORE_TRY = "charge_limit_restore_try"
@@ -76,14 +94,21 @@ object ChargeLimit {
     const val MAX_WAKEUPS_PER_DAY = 8
     /** So lange vor der programmierten Startzeit wird verlegt. */
     val POSTPONE_WINDOW: Duration = Duration.ofMinutes(30)
+    /** Regelmäßiges Wecken: so viele Weckbefehle ohne neuen Stand, dann Schluss. */
+    const val MAX_UNANSWERED = 3
+    /** Ein Stand zählt als Antwort, wenn er höchstens so lange vor dem Weckbefehl liegt (Uhren von Auto und Handy). */
+    private val ANSWER_SLACK: Duration = Duration.ofMinutes(5)
+    /** Regelmäßiges Wecken: so kurz vor dem fälligen Zeitpunkt wird gleich geweckt statt eigens nachzusehen. */
+    private val DUE_SLACK: Duration = Duration.ofMinutes(1)
 
     private val mutex = Mutex()
 
     sealed interface Decision {
         data object None : Decision
         data object Stop : Decision
-        data object WakeUp : Decision
-        /** Limit wird voraussichtlich vor der nächsten Routine-Prüfung erreicht → dann nachsehen. */
+        /** Auto wecken – fürs Ladelimit oder, mit [regular], im eingestellten Abstand. */
+        data class WakeUp(val regular: Boolean = false) : Decision
+        /** Limit voraussichtlich vor der nächsten Routine-Prüfung erreicht bzw. Wecken fällig → dann nachsehen. */
         data class CheckIn(val delay: Duration) : Decision
         data class Postpone(val hour: Int, val minute: Int) : Decision
         data class Restore(val hour: Int, val minute: Int) : Decision
@@ -106,6 +131,24 @@ object ChargeLimit {
             olderThan(state.lastRestoreTry, now, Duration.ofHours(1))
         ) return Decision.Restore(orig.first, orig.second)
 
+        val limit = decideLimit(prefs, status, state, now, zone)
+        if (limit != Decision.None && limit !is Decision.CheckIn) return limit
+        val regular = decideRegular(prefs, status, state, now)
+        if (regular is Decision.WakeUp) return regular
+        // Beide wollen später nachsehen → der frühere Termin
+        return listOfNotNull(limit as? Decision.CheckIn, regular as? Decision.CheckIn).minByOrNull { it.delay } ?: Decision.None
+    }
+
+    /** Pausieren, Wecken kurz vor dem Limit und Startzeit verlegen. */
+    private fun decideLimit(
+        prefs: ChargeLimitPrefs,
+        status: VehicleStatus?,
+        state: ChargeLimitState,
+        now: Instant,
+        zone: ZoneId,
+    ): Decision {
+        val c = status?.charging
+        val soc = status?.batteryPercent
         if (!prefs.enabled || c == null || soc == null || c.nativeLimitActive) return Decision.None
 
         if (c.isCharging) {
@@ -116,7 +159,7 @@ object ChargeLimit {
             val reportedAt = status.batteryUpdatedAt ?: status.updatedAt
             val staleAfter = if (c.mode.equals("Quick", true)) STALE_QUICK else STALE
             val stale = reportedAt != null && Duration.between(reportedAt, now) > staleAfter
-            if (prefs.wakeUp && near && stale && canWake(state, now)) return Decision.WakeUp
+            if (prefs.wakeUp && near && stale && canWake(state, now)) return Decision.WakeUp()
             if (eta != null && eta < ROUTINE) return Decision.CheckIn(eta.plusMinutes(1))
             return Decision.None
         }
@@ -135,6 +178,24 @@ object ChargeLimit {
         return Decision.None
     }
 
+    /**
+     * Regelmäßig wecken: Lädt das Auto, ist Wecken [ChargeLimitPrefs.wakeEveryMin] Minuten nach dem letzten Stand
+     * bzw. Weckbefehl fällig. Bis dahin wird für den fälligen Zeitpunkt eine Prüfung geplant.
+     */
+    private fun decideRegular(prefs: ChargeLimitPrefs, status: VehicleStatus?, state: ChargeLimitState, now: Instant): Decision {
+        val every = prefs.wakeEveryMin?.takeIf { prefs.wakeUp && it > 0 }?.let { Duration.ofMinutes(it.toLong()) }
+            ?: return Decision.None
+        if (status?.charging?.isCharging != true) return Decision.None
+        val reportedAt = status.batteryUpdatedAt ?: status.updatedAt
+        // Kein neuer Stand nach mehreren Weckbefehlen (Auto ohne Netz?) → nicht endlos weiter wecken
+        val answeredUntil = (reportedAt ?: Instant.EPOCH).plus(ANSWER_SLACK)
+        if (state.regularWakeups.count { it.isAfter(answeredUntil) } >= MAX_UNANSWERED) return Decision.None
+        val last = listOfNotNull(reportedAt, lastWake(state)).maxOrNull() ?: return Decision.WakeUp(regular = true)
+        val due = last.plus(every)
+        // Knapp davor (z. B. beim Routine-Abruf) gleich wecken, statt eigens noch einmal nachzusehen
+        return if (due.minus(DUE_SLACK).isAfter(now)) Decision.CheckIn(Duration.between(now, due)) else Decision.WakeUp(regular = true)
+    }
+
     /** Geschätzte Zeit bis [limit] %, linear aus der Restladezeit bis 100 %. */
     fun minutesTo(limit: Int, soc: Double, remainingToFull: Duration?): Duration? {
         if (remainingToFull == null || soc >= 100 || soc >= limit) return null
@@ -148,8 +209,11 @@ object ChargeLimit {
 
     private fun canWake(state: ChargeLimitState, now: Instant): Boolean {
         val recent = state.wakeups.filter { Duration.between(it, now) < Duration.ofHours(24) }
-        return recent.size < MAX_WAKEUPS_PER_DAY && recent.none { Duration.between(it, now) < WAKE_INTERVAL }
+        return recent.size < MAX_WAKEUPS_PER_DAY && olderThan(lastWake(state), now, WAKE_INTERVAL)
     }
+
+    /** Letzter Weckbefehl der App, egal wofür. */
+    private fun lastWake(state: ChargeLimitState) = (state.wakeups + state.regularWakeups).maxOrNull()
 
     private fun olderThan(at: Instant?, now: Instant, d: Duration) = at == null || Duration.between(at, now) >= d
 
@@ -157,7 +221,8 @@ object ChargeLimit {
 
     fun loadState(prefs: SharedPreferences) = ChargeLimitState(
         stopSent = prefs.getBoolean(K_SENT, false),
-        wakeups = prefs.getString(K_WAKEUPS, "").orEmpty().split(',').mapNotNull { it.toLongOrNull()?.let(Instant::ofEpochMilli) },
+        wakeups = times(prefs, K_WAKEUPS),
+        regularWakeups = times(prefs, K_REGULAR_WAKEUPS),
         originalStart = prefs.getString(K_ORIG, null)?.let { s ->
             val (h, m) = s.split(':').map { it.toIntOrNull() } + listOf(null, null)
             if (h != null && m != null) h to m else null
@@ -165,6 +230,9 @@ object ChargeLimit {
         lastPostpone = prefs.getLong(K_POSTPONED, 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli),
         lastRestoreTry = prefs.getLong(K_RESTORE_TRY, 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli),
     )
+
+    private fun times(prefs: SharedPreferences, key: String) =
+        prefs.getString(key, "").orEmpty().split(',').mapNotNull { it.toLongOrNull()?.let(Instant::ofEpochMilli) }
 
     // ------------------------------------------------------------------ Ausführen
 
@@ -190,7 +258,7 @@ object ChargeLimit {
                     prefs.edit().putBoolean(K_SENT, true).commit()
                     stop(ctx, v, status, settings.chargeLimit.percent)
                 }
-                Decision.WakeUp -> wakeUp(ctx, v, now)
+                is Decision.WakeUp -> wakeUp(ctx, v, now, d.regular)
                 is Decision.Postpone -> postpone(ctx, v, status, settings.chargeLimit.percent, d, now)
                 is Decision.Restore -> restore(ctx, v, d, now)
             }
@@ -224,10 +292,11 @@ object ChargeLimit {
         }
     }
 
-    private suspend fun wakeUp(ctx: Context, v: Car, now: Instant) {
+    private suspend fun wakeUp(ctx: Context, v: Car, now: Instant, regular: Boolean) {
         // Vor dem Senden merken, damit auch ein Fehlschlag das Kontingent schont
-        val recent = loadState(v.prefs).wakeups.filter { Duration.between(it, now) < Duration.ofHours(24) } + now
-        v.prefs.edit().putString(K_WAKEUPS, recent.joinToString(",") { it.toEpochMilli().toString() }).commit()
+        val key = if (regular) K_REGULAR_WAKEUPS else K_WAKEUPS
+        val recent = times(v.prefs, key).filter { Duration.between(it, now) < Duration.ofHours(24) } + now
+        v.prefs.edit().putString(key, recent.joinToString(",") { it.toEpochMilli().toString() }).commit()
         send(ctx, v, null, "", RemoteCommand.wakeUp(), waitFor = Duration.ofSeconds(60))
         // Das Auto braucht einen Moment, bis der neue Stand bei Opel liegt
         scheduleCheck(ctx, v.id, Duration.ofMinutes(3))
@@ -297,8 +366,14 @@ object ChargeLimit {
 
     /** Zusätzlicher Statusabruf (der Hintergrund-Job prüft dabei das Limit). Je Fahrzeug ein eigener Termin. */
     private fun scheduleCheck(ctx: Context, vehicleId: String, delay: Duration) {
-        WorkManager.getInstance(ctx).enqueueUniqueWork(
-            "${CHECK_WORK}_${Garage.safe(vehicleId)}", ExistingWorkPolicy.REPLACE,
+        val wm = WorkManager.getInstance(ctx)
+        val name = "${CHECK_WORK}_${Garage.safe(vehicleId)}"
+        // REPLACE bräche einen gerade laufenden Termin ab – meist den, aus dem dieser Aufruf kommt. Dann anhängen:
+        // Der neue Termin zählt seine Wartezeit ab dem Ende des laufenden.
+        val running = runCatching { wm.getWorkInfosForUniqueWork(name).get(5, TimeUnit.SECONDS) }.getOrNull()
+            .orEmpty().any { it.state == WorkInfo.State.RUNNING }
+        wm.enqueueUniqueWork(
+            name, if (running) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<SnapshotWorker>()
                 .setInitialDelay(delay.seconds.coerceAtLeast(30), TimeUnit.SECONDS)
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

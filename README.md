@@ -9,6 +9,7 @@ nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
 - **Übersicht:** Akku, Tank, Reichweite, Türen/Fenster, Verriegelung, Ladestatus, Wartung, 12-V-Batterie, Standort
 - **Fernsteuerung:** Verriegeln, Vorklimatisierung, Laden starten/pausieren, Hupe, Lichtsignal, Status holen
 - **Ladelimit:** die App pausiert das Laden bei einem einstellbaren Akkustand – für Autos ohne eigenes Limit
+- **Wecken beim Laden:** auf Wunsch weckt die App das Auto beim Laden alle 12, 20, 30 oder 60 Minuten für einen frischen Akkustand
 - **Fahrtenbuch:** Fahrten mit Kategorie und Notiz, automatische Zuordnung über Orte & Regeln,
   myOpel-Import, CSV-Export
 - **Kosten & Statistik:** Tank- und Ladebuch, Kosten pro Fahrt und Monat, berechneter Akku-Verbrauch pro Fahrt
@@ -83,6 +84,11 @@ unter dem Fahrzeugnamen.
 2. **Auto wecken:** Ist der Stand zu alt, unter „Fernsteuerung“ (unten „Steuern“) auf „Status holen“ tippen. Das
    Auto sendet dann frische Daten, und die App lädt sie kurz nach der Bestätigung selbst neu. Das geht höchstens
    6× in 20 Minuten und braucht die eingerichtete Fernsteuerung.
+3. **Regelmäßig wecken lassen:** Unter „Fernsteuerung“ in der Karte „Laden“ bei „Beim Laden wecken“ 12, 20, 30
+   oder 60 Minuten wählen. Solange das Auto lädt und so lange nichts Neues gemeldet hat, weckt die App es dann im
+   Hintergrund. Antwortet es auf drei Weckbefehle nicht, wartet die App, bis wieder Daten kommen. Opel begrenzt das
+   Wecken pro Monat, also nicht öfter als nötig. Braucht die Hintergrund-Aufzeichnung und die eingerichtete
+   Fernsteuerung. Ist in den Einstellungen „Auto automatisch wecken“ aus, lässt sich kein Abstand wählen.
 
 Die Restladezeit im Ladebalken zählt die App selbst herunter. Der Prozentwert ändert sich erst mit neuen Daten
 vom Auto.
@@ -126,7 +132,8 @@ wählen. Handy- und Uhr-App müssen zusammenpassen (beide Release oder beide Deb
 
 ## Grenzen
 
-- Die API liefert den zuletzt vom Auto gemeldeten Stand. Für frische Daten: Fernsteuerung → „Status holen“.
+- Die API liefert den zuletzt vom Auto gemeldeten Stand. Für frische Daten: Fernsteuerung → „Status holen“, beim
+  Laden auch regelmäßig (Fernsteuerung → Laden → „Beim Laden wecken“).
 - Fensterstatus wird von vielen Astra-Modellen nicht an die API übertragen – dann zeigt die App einen Hinweis.
 - Die Felder der Fahrten sind nicht offiziell dokumentiert; die App liest mehrere mögliche Feldnamen.
   Fehlt etwas, hilft der Bildschirm „API-Rohdaten“ bzw. „Rohdaten anzeigen“ bei einer Fahrt.

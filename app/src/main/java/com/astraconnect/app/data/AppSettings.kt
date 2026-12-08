@@ -60,15 +60,16 @@ class VehicleSettings(context: Context, val vehicleId: String) {
         get() = if (prefs.contains("capacity_kwh")) prefs.getFloat("capacity_kwh", 0f).toDouble() else null
         set(v) = prefs.edit().apply { if (v == null) remove("capacity_kwh") else putFloat("capacity_kwh", v.toFloat()) }.apply()
 
-    /** Ladelimit der App (Laden wird beim Erreichen pausiert). */
+    /** Ladelimit der App (Laden wird beim Erreichen pausiert) und Wecken beim Laden. */
     var chargeLimit: ChargeLimitPrefs
         get() = ChargeLimitPrefs(
             prefs.getBoolean("charge_limit_on", false),
             prefs.getInt("charge_limit_pct", ChargeLimitPrefs.DEFAULT_PCT),
             prefs.getBoolean("auto_wakeup", true),
+            ChargeLimitPrefs.wakeEvery(prefs.getInt("charge_wake_every", 0)),
         )
         set(v) = prefs.edit().putBoolean("charge_limit_on", v.enabled).putInt("charge_limit_pct", v.percent)
-            .putBoolean("auto_wakeup", v.wakeUp).apply()
+            .putBoolean("auto_wakeup", v.wakeUp).putInt("charge_wake_every", v.wakeEveryMin ?: 0).apply()
 
     /** Selbst gewählte Antriebsart; null = automatisch erkennen. */
     var powertrainManual: Powertrain?
@@ -106,7 +107,7 @@ class VehicleSettings(context: Context, val vehicleId: String) {
         .put("maint_due_date", maintenanceDueDate?.toString() ?: JSONObject.NULL)
         .put("maint_due_km", maintenanceDueMileage ?: JSONObject.NULL)
         .put("charge_limit_on", chargeLimit.enabled).put("charge_limit_pct", chargeLimit.percent)
-        .put("auto_wakeup", chargeLimit.wakeUp)
+        .put("auto_wakeup", chargeLimit.wakeUp).put("charge_wake_every", chargeLimit.wakeEveryMin ?: 0)
 
     /** Liest die Fahrzeug-Felder – auch aus dem gemeinsamen Einstellungsblock älterer Sicherungen. */
     fun restore(o: JSONObject) {
@@ -121,6 +122,7 @@ class VehicleSettings(context: Context, val vehicleId: String) {
                 o.optBoolean("charge_limit_on", false),
                 o.optInt("charge_limit_pct", ChargeLimitPrefs.DEFAULT_PCT),
                 o.optBoolean("auto_wakeup", true),
+                ChargeLimitPrefs.wakeEvery(o.optInt("charge_wake_every", 0)),
             )
         }
     }

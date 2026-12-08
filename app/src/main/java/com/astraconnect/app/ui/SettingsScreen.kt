@@ -91,7 +91,8 @@ fun SettingsScreen(vm: AppViewModel) {
                     )
                 }
                 Text(
-                    "Die App weckt das Auto nur für das Ladelimit: kurz vor dem Limit, wenn die Daten veraltet sind. " +
+                    "Die App weckt das Auto nur beim Laden: kurz vor dem Ladelimit, wenn die Daten veraltet sind, und – falls " +
+                        "unter „Fernsteuerung → Laden“ eingestellt – regelmäßig. " +
                         "Ausschalten, wenn schon ein anderes Programm das Auto weckt (z. B. psa_car_controller) – " +
                         "dann nutzt die App dessen frische Daten vom Opel-Server. „Status holen“ in der Fernsteuerung bleibt verfügbar.",
                     style = MaterialTheme.typography.bodySmall,

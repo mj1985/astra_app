@@ -37,11 +37,15 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -194,6 +198,7 @@ private fun RemoteControls(vm: AppViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 8.dp),
                 )
+                ChargeWakeSetting(vm)
             }
         }
         if (ui.powertrain.hasBattery) item { ChargeLimitCard(vm) }
@@ -279,6 +284,55 @@ private fun CommandRow(c: CommandEntry) {
             Text(c.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Text(c.sentAt.time(), style = MaterialTheme.typography.bodySmall)
+    }
+}
+
+/** Beim Laden regelmäßig wecken – gilt je Fahrzeug und läuft im Hintergrund über [ChargeLimit]. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChargeWakeSetting(vm: AppViewModel) {
+    val ui = vm.ui
+    val prefs = ui.chargeLimit
+    val choices = listOf<Int?>(null) + ChargeLimitPrefs.WAKE_EVERY_CHOICES
+    Spacer(Modifier.height(16.dp))
+    Text(
+        "Beim Laden wecken, alle … Minuten" + if (ui.vehicles.size > 1) " · ${ui.vehicleName}" else "",
+        fontWeight = FontWeight.Medium,
+    )
+    Spacer(Modifier.height(8.dp))
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+        choices.forEachIndexed { i, minutes ->
+            SegmentedButton(
+                selected = prefs.wakeEveryMin == minutes,
+                onClick = { vm.setChargeLimit(prefs.copy(wakeEveryMin = minutes)) },
+                shape = SegmentedButtonDefaults.itemShape(i, choices.size),
+                enabled = prefs.wakeUp,
+                // Ohne Häkchen passen alle fünf in eine Zeile
+                icon = {},
+            ) { Text(minutes?.toString() ?: "Aus", maxLines = 1) }
+        }
+    }
+    Text(
+        "Hält den Akkustand beim Laden aktuell: Hat das Auto so lange nichts Neues gemeldet, weckt die App es – nur " +
+            "solange es lädt. Antwortet es auf ${ChargeLimit.MAX_UNANSWERED} Weckbefehle nicht, wartet die App, bis wieder " +
+            "Daten kommen. Opel begrenzt das Wecken pro Monat, daher nicht öfter als nötig. Im Energiesparmodus des " +
+            "Handys kann Android die Abstände verlängern.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp),
+    )
+    if (!prefs.wakeUp) {
+        Text(
+            "Automatisches Wecken ist aus (Einstellungen → Fernsteuerung).",
+            color = MaterialTheme.colorScheme.primary,
+            style = MaterialTheme.typography.bodySmall,
+        )
+    } else if (prefs.wakeEveryMin != null && !ui.backgroundEnabled) {
+        Text(
+            "Die Hintergrund-Aufzeichnung ist aus – dann merkt die App erst beim Öffnen, dass das Auto lädt.",
+            color = Bad,
+            style = MaterialTheme.typography.bodySmall,
+        )
     }
 }
 
