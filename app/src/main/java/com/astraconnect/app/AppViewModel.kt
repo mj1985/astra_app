@@ -58,17 +58,23 @@ import com.astraconnect.app.data.VehicleStatus
 import com.astraconnect.app.data.arr
 import com.astraconnect.app.data.obj
 import com.astraconnect.app.data.objects
+import android.os.SystemClock
+import com.astraconnect.app.data.Http
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
 import org.json.JSONObject
 import com.astraconnect.app.data.MaintenanceInfo
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 
 data class CommandEntry(
     val id: String,
@@ -156,10 +162,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val store = SecureStore(app)
     private val prefs = app.getSharedPreferences("app", Application.MODE_PRIVATE)
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .readTimeout(40, TimeUnit.SECONDS)
-        .build()
+    private val http = Http.client
     val auth = AuthRepository(store, http)
     private val api = StellantisApi(auth, http)
     private val remote = RemoteControl(store, auth, http)
@@ -197,8 +200,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         Notifier.ensureChannels(app)
         restoreCache()
-        ui = loadVehicleData(ui)
-        recomputeBattery()
+        // Status sofort aus dem Zwischenspeicher, Fahrten und Messpunkte im Hintergrund
+        ui = withStoredStatus(ui)
+        loadStoredData()
         if (ui.loggedIn) {
             SnapshotWorker.schedule(app, ui.backgroundEnabled)
             refresh()
@@ -243,7 +247,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ Status
 
-    fun refresh() = viewModelScope.launch {
+    private var refreshJob: Job? = null
+
+    /** Zeitpunkt (elapsedRealtime) des letzten Abrufs – siehe [onForeground]. */
+    private var lastRefreshAt = 0L
+
+    /**
+     * Fahrzeugliste und Status neu abrufen. Läuft schon ein Abruf, bleibt es bei dem (Knopf, Ziehen und
+     * Nachladen nach einem Befehl lösen sonst mehrere gleichzeitige Abrufe aus).
+     */
+    fun refresh(): Job {
+        refreshJob?.takeIf { it.isActive }?.let { return it }
+        lastRefreshAt = SystemClock.elapsedRealtime()
+        // Erst merken, dann starten: Der Abruf prüft am Ende, ob er noch der aktuelle ist
+        val job = viewModelScope.launch(start = CoroutineStart.LAZY) { doRefresh() }
+        refreshJob = job
+        job.start()
+        return job
+    }
+
+    private suspend fun doRefresh() {
+        val self = currentCoroutineContext()[Job]
         ui = ui.copy(loading = true, error = null)
         try {
             val app = getApplication<Application>()
@@ -257,12 +281,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Erstes Mal bzw. Fahrzeug nicht mehr im Konto: Daten ohne Fahrzeug übernehmen und anzeigen
                 Garage.select(app, selected.id)
                 withContext(Dispatchers.IO) { Garage.adopt(app, selected.id) }
-                ui = loadVehicleData(ui.copy(selectedId = selected.id))
+                ui = withStoredStatus(ui.copy(selectedId = selected.id))
+                loadStoredData()
             }
             ui = ui.copy(vehicles = vehicles, selectedId = selected.id, rawVehicles = vehiclesJson.toString(2))
 
-            val statusJson = api.status(selected.id)
-            val maintenance = api.maintenance(selected.id)
+            // Status und Wartung gleichzeitig abrufen
+            val (statusJson, maintenance) = coroutineScope {
+                val m = async { api.maintenance(selected.id) }
+                api.status(selected.id) to m.await()
+            }
             val status = VehicleStatus.parse(statusJson, maintenance)
             // Bewusst für selected.id gespeichert – auch wenn inzwischen umgeschaltet wurde
             val newPoint = withContext(Dispatchers.IO) {
@@ -274,29 +302,46 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             Notifier.check(app, selected.id, status)
             // Ladelimit prüfen, ohne die Anzeige aufzuhalten (kann bis zu 2 Min. auf das Auto warten)
             viewModelScope.launch(Dispatchers.IO) { ChargeLimit.check(app, selected.id, status) }
+            // Neue Fahrten kann der Hintergrund-Job eingetragen haben
+            val trips = withContext(Dispatchers.IO) { Stores.trips(app, selected.id).load() }
             // Während des Abrufs auf ein anderes Fahrzeug umgeschaltet → Anzeige nicht überschreiben
-            if (vid != selected.id) return@launch
+            if (vid != selected.id) return
             ui = ui.copy(
                 status = status,
                 profile = resolveProfile(selected, status),
                 rawStatus = statusJson.toString(2),
                 rawMaintenance = maintenance?.toString(2),
-                trips = tripStore.load(),
+                trips = trips,
                 routeVersion = if (newPoint) ui.routeVersion + 1 else ui.routeVersion,
             )
             recomputeBattery()
             // Adressen neuer Fahrten (z. B. vom Hintergrund-Job) auflösen – im Hintergrund, ohne den Abruf aufzuhalten
             viewModelScope.launch { resolveAddresses(Stores.trips(app, selected.id)) }
+        } catch (e: CancellationException) {
+            throw e   // abgelöst (anderes Fahrzeug gewählt) – kein Fehler
         } catch (e: AuthExpiredException) {
             ui = ui.copy(loggedIn = false, error = e.message)
         } catch (e: Exception) {
             ui = ui.copy(error = e.message ?: e.toString())
         } finally {
-            ui = ui.copy(loading = false)
+            // Ein abgelöster Abruf beendet nicht die Ladeanzeige seines Nachfolgers
+            if (refreshJob === self) ui = ui.copy(loading = false)
         }
     }
 
-    /** Fahrzeugliste aus dem Zwischenspeicher (Status kommt mit [loadVehicleData]). */
+    /**
+     * Die App kommt in den Vordergrund. Liegt der letzte Abruf länger zurück, zeigen, was der Hintergrund-Job
+     * inzwischen gespeichert hat, und neu abrufen – sonst bliebe der Stand vom letzten Öffnen stehen.
+     */
+    fun onForeground() {
+        if (!ui.loggedIn) return
+        if (SystemClock.elapsedRealtime() - lastRefreshAt < FOREGROUND_REFRESH_MS) return
+        ui = withStoredStatus(ui)
+        loadStoredData()
+        refresh()
+    }
+
+    /** Fahrzeugliste aus dem Zwischenspeicher (Status kommt mit [withStoredStatus]). */
     private fun restoreCache() {
         runCatching {
             val v = prefs.getString("cache_vehicles", null)?.let(::JSONObject) ?: return
@@ -308,8 +353,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Alles, was zum gewählten Fahrzeug gehört, aus dessen Ablage in [base] laden. */
-    private fun loadVehicleData(base: UiState): UiState {
+    /**
+     * Status, Einstellungen und Profil des gewählten Fahrzeugs aus dessen Ablage in [base] – schnell genug für den
+     * Main-Thread. Fahrten, Kosten und Messpunkte kommen mit [loadStoredData].
+     */
+    private fun withStoredStatus(base: UiState): UiState {
         val vs = vehicleSettings
         val s = vs.cachedStatus
         val m = vs.cachedMaintenance
@@ -317,15 +365,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             status = s?.let { runCatching { VehicleStatus.parse(it, m) }.getOrNull() },
             rawStatus = s?.toString(2),
             rawMaintenance = m?.toString(2),
-            trips = tripStore.load(),
-            fuelEntries = costBook.fuel(),
-            chargeEntries = costBook.charges(),
             chargeLimit = vs.chargeLimit,
             maintDueDate = vs.maintenanceDueDate,
             maintDueMileage = vs.maintenanceDueMileage,
-            routeVersion = base.routeVersion + 1,
         )
         return withStatus.copy(profile = resolveProfile(withStatus.vehicle, withStatus.status))
+    }
+
+    private class StoredData(val trips: List<Trip>, val fuel: List<FuelEntry>, val charges: List<ChargeEntry>)
+
+    private var storedJob: Job? = null
+
+    /**
+     * Fahrten und Tank-/Ladekosten des gewählten Fahrzeugs im Hintergrund lesen, anzeigen und den Akku-Verbrauch
+     * neu berechnen. Die Dateien wachsen mit der Zeit – der Main-Thread soll nicht darauf warten.
+     */
+    private fun loadStoredData() {
+        val id = vid
+        storedJob?.cancel()
+        storedJob = viewModelScope.launch {
+            val app = getApplication<Application>()
+            val data = withContext(Dispatchers.IO) {
+                // Standorte gleich mit einlesen, sonst täte es die Karte beim ersten Öffnen auf dem Main-Thread
+                Stores.track(app, id).preload()
+                val book = Stores.costs(app, id)
+                StoredData(Stores.trips(app, id).load(), book.fuel(), book.charges())
+            }
+            if (vid != id) return@launch
+            ui = ui.copy(
+                trips = data.trips, fuelEntries = data.fuel, chargeEntries = data.charges,
+                routeVersion = ui.routeVersion + 1,
+            )
+            recomputeBattery()
+        }
     }
 
     /**
@@ -335,11 +407,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun selectVehicle(id: String) {
         if (id == vid || ui.vehicles.none { it.id == id }) return
         Garage.select(getApplication(), id)
-        ui = loadVehicleData(
-            ui.copy(selectedId = id, commands = emptyList(), tripsInfo = null, navResults = emptyList(), navInfo = null),
+        ui = withStoredStatus(
+            ui.copy(
+                selectedId = id, commands = emptyList(), tripsInfo = null, navResults = emptyList(), navInfo = null,
+                // Bis die Daten dieses Fahrzeugs gelesen sind, nichts vom vorigen zeigen
+                trips = emptyList(), fuelEntries = emptyList(), chargeEntries = emptyList(),
+                battery = emptyMap(), snapshots = emptyList(), snapshotCount = 0, lastSnapshot = null,
+            ),
         )
-        recomputeBattery()
-        if (ui.loggedIn) refresh()
+        loadStoredData()
+        if (ui.loggedIn) {
+            // Ein laufender Abruf gilt dem vorigen Fahrzeug
+            refreshJob?.cancel()
+            refresh()
+        }
     }
 
     // ------------------------------------------------------------------ Fahrtenbuch
@@ -355,11 +436,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         try {
             val since = if (full) null else store.newestStart()?.minusSeconds(3600)
             val raw = api.trips(vehicleId, since)
-            val added = withContext(Dispatchers.IO) { store.merge(raw) }
-            val auto = applyRulesQuietly(store)
+            val places = ui.places
+            val rules = ui.rules
+            val (added, auto, trips) = withContext(Dispatchers.IO) {
+                val added = store.merge(raw)
+                Triple(added, applyRules(store, places, rules), store.load())
+            }
             if (vid != vehicleId) return@launch
             ui = ui.copy(
-                trips = store.load(),
+                trips = trips,
                 tripsInfo = (if (added == 0) "Keine neuen Fahrten." else "$added neue Fahrt(en) übernommen.") +
                     if (auto > 0) " $auto automatisch zugeordnet." else ""
             )
@@ -386,17 +471,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importMyop(uri: Uri) = viewModelScope.launch {
         ui = ui.copy(tripsSyncing = true, tripsInfo = null)
         val store = tripStore
+        val vin = ui.vehicle?.vin
+        val places = ui.places
+        val rules = ui.rules
         try {
-            val result = withContext(Dispatchers.IO) {
+            val (result, auto, trips) = withContext(Dispatchers.IO) {
                 val text = getApplication<Application>().contentResolver.openInputStream(uri)
                     ?.use { it.readBytes().toString(Charsets.UTF_8) }
                     ?: throw IllegalStateException("Datei konnte nicht geöffnet werden.")
-                store.importMyop(text, ui.vehicle?.vin)
+                val result = store.importMyop(text, vin)
+                Triple(result, applyRules(store, places, rules), store.load())
             }
-            val auto = applyRulesQuietly(store)
             if (store !== tripStore) return@launch
             ui = ui.copy(
-                trips = store.load(),
+                trips = trips,
                 tripsInfo = "myOpel-Import: ${result.summary}" + if (auto > 0) " $auto automatisch zugeordnet." else "",
             )
             recomputeBattery()
@@ -524,9 +612,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         return n
     }
 
-    private fun applyRulesQuietly(store: TripStore = tripStore): Int {
-        val places = ui.places
-        val rules = ui.rules
+    private fun applyRulesQuietly(store: TripStore = tripStore): Int = applyRules(store, ui.places, ui.rules)
+
+    /** Regeln auf noch nicht zugeordnete Fahrten anwenden; liefert die Anzahl. Ohne Zugriff auf [ui] – auch im Hintergrund. */
+    private fun applyRules(store: TripStore, places: List<Place>, rules: List<CategoryRule>): Int {
         if (rules.isEmpty()) return 0
         return store.applyRules { PlaceBook.categoryFor(it, places, rules) }
     }
@@ -620,9 +709,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun importBackup(uri: Uri) = viewModelScope.launch {
         ui = ui.copy(backupInfo = runCatching {
             val r = withContext(Dispatchers.IO) { backup.readFrom(uri) }
-            ui = loadVehicleData(ui.copy(prices = settings.prices, bottomBar = settings.bottomBar, themeMode = settings.themeMode))
+            ui = withStoredStatus(ui.copy(prices = settings.prices, bottomBar = settings.bottomBar, themeMode = settings.themeMode))
             reloadPlaces()
-            recomputeBattery()
+            loadStoredData()
             "Wiederhergestellt: ${r.summary}"
         }.getOrElse { "Wiederherstellen fehlgeschlagen: ${it.message}" })
     }
@@ -652,16 +741,31 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     // ------------------------------------------------------------------ Akku-Verbrauch
 
+    private var batteryJob: Job? = null
+
+    /**
+     * Akku-Verbrauch je Fahrt und Ladehistorie neu berechnen – im Hintergrund, mit den Fahrten und der Kapazität
+     * von jetzt. Ein neuerer Aufruf löst einen noch laufenden ab.
+     */
     private fun recomputeBattery() {
-        val snaps = energyLog.all()
-        ui = ui.copy(
-            battery = EnergyLog.compute(ui.trips, snaps, ui.capacityKwh),
-            snapshotCount = snaps.size,
-            lastSnapshot = snaps.lastOrNull()?.at,
-            snapshots = snaps,
-        )
-        // Fahrten, Kapazität oder Status haben sich geändert → Widgets (u. a. „Letzte Fahrt“) nachziehen
-        Widgets.updateAll(getApplication())
+        val id = vid
+        val trips = ui.trips
+        val capacity = ui.capacityKwh
+        batteryJob?.cancel()
+        batteryJob = viewModelScope.launch {
+            val app = getApplication<Application>()
+            val snaps = withContext(Dispatchers.IO) { Stores.energy(app, id).all() }
+            val battery = withContext(Dispatchers.Default) { EnergyLog.compute(trips, snaps, capacity) }
+            if (vid != id) return@launch
+            ui = ui.copy(
+                battery = battery,
+                snapshotCount = snaps.size,
+                lastSnapshot = snaps.lastOrNull()?.at,
+                snapshots = snaps,
+            )
+            // Fahrten, Kapazität oder Status haben sich geändert → Widgets (u. a. „Letzte Fahrt“) nachziehen
+            Widgets.updateAll(app)
+        }
     }
 
     /** null = wieder aus dem Modell bzw. Standard. Gilt für das gewählte Fahrzeug. */
@@ -888,5 +992,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         remote.disconnect()
+    }
+
+    private companion object {
+        /** So alt darf der letzte Abruf sein, bevor die App beim Zurückkehren neu abruft. */
+        const val FOREGROUND_REFRESH_MS = 2 * 60_000L
     }
 }

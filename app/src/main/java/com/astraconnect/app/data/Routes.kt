@@ -55,7 +55,13 @@ class TrackLog(private val file: File) {
         (0 until arr.length()).mapNotNullTo(mutableListOf()) { i ->
             val a = arr.optJSONArray(i) ?: return@mapNotNullTo null
             TrackPoint(Instant.ofEpochSecond(a.optLong(0)), LatLon(a.optDouble(1), a.optDouble(2)))
-        }.also { cache = it }
+        }.also { it.sortBy { p -> p.at }; cache = it }
+    }
+
+    /** Datei schon einmal einlesen (im Hintergrund aufrufen), damit Karte und Fahrtdetails nicht darauf warten. */
+    @Synchronized
+    fun preload() {
+        all()
     }
 
     /** Standort aus dem Status speichern (gleicher Zeitpunkt nur einmal). Liefert true, wenn neu. */
@@ -72,8 +78,14 @@ class TrackLog(private val file: File) {
         return true
     }
 
+    /** Standorte von [from] bis [to] (je einschließlich) – per Binärsuche, die Liste ist nach Zeit sortiert. */
     @Synchronized
-    fun between(from: Instant, to: Instant): List<TrackPoint> = all().filter { !it.at.isBefore(from) && !it.at.isAfter(to) }
+    fun between(from: Instant, to: Instant): List<TrackPoint> {
+        val list = all()
+        val i = list.partitionPoint { !it.at.isBefore(from) }
+        val j = list.partitionPoint { it.at.isAfter(to) }
+        return if (i < j) list.subList(i, j).toList() else emptyList()
+    }
 
     @Synchronized
     fun points(): List<TrackPoint> = all().toList()

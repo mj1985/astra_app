@@ -25,6 +25,7 @@ import com.astraconnect.app.R
 import com.astraconnect.app.data.AuthExpiredException
 import com.astraconnect.app.data.AuthRepository
 import com.astraconnect.app.data.Garage
+import com.astraconnect.app.data.Http
 import com.astraconnect.app.data.Notifier
 import com.astraconnect.app.data.RemoteCommand
 import com.astraconnect.app.data.RemoteControl
@@ -37,11 +38,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -230,7 +229,7 @@ class WidgetCommandWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             ?.let { runCatching { WidgetCommand.valueOf(it) }.getOrNull() } ?: return Result.success()
         val vehicleId = inputData.getString(ControlWidget.EXTRA_VEHICLE) ?: Garage.selectedId(ctx)
         val store = SecureStore(ctx)
-        val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build()
+        val http = Http.client
         val auth = AuthRepository(store, http)
         val remote = RemoteControl(store, auth, http)
         val failed = "${cmd.label} fehlgeschlagen"
@@ -367,7 +366,7 @@ internal object CarImage {
         val prefs = Garage.prefs(ctx, vehicleId)
         val url = Garage.vehicle(ctx, vehicleId)?.pictureUrl?.let(cv::url) ?: return@withContext
         prefs.edit().putString(cv.keyTried, "$url|${System.currentTimeMillis()}").apply()
-        val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build()
+        val http = Http.client
         val bytes = http.newCall(Request.Builder().url(url).build()).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
             r.body?.bytes() ?: error("leer")

@@ -326,27 +326,38 @@ class TripStore(
         DataFile.readArray(file).objects().associateByTo(linkedMapOf()) { it.optString("key") }
 
     @Synchronized
-    private fun write(entries: Map<String, JSONObject>) = DataFile.write(file, JSONArray(entries.values).toString())
+    private fun write(entries: Map<String, JSONObject>) {
+        DataFile.write(file, JSONArray(entries.values).toString())
+        loaded = null
+    }
 
     private fun leaves(entries: Map<String, JSONObject>): List<Leaf> = entries.values.flatMap { top ->
         listOf(Leaf(top, top)) + top.arr("absorbed").objects().map { Leaf(it, top) }
     }
 
     /** Korrekturen je Einzelfahrt: Startpunkt ([Trip.startFromPrevious]) und Kraftstoff-Prüfung ([Trip.checkFuel]). */
-    private fun singleFix(singles: List<Trip>): (Trip) -> Trip {
+    private fun singleFix(singles: List<Trip>, tank: Double = tankLiters()): (Trip) -> Trip {
         val start = Trip.startFromPrevious(singles)
-        val tank = tankLiters()
         return { start(it).checkFuel(tank) }
     }
 
-    private fun singleFix(entries: Map<String, JSONObject>): (Trip) -> Trip =
-        singleFix(leaves(entries).map { Trip.parseSingle(it.json) })
+    private fun singleFix(entries: Map<String, JSONObject>, tank: Double = tankLiters()): (Trip) -> Trip =
+        singleFix(leaves(entries).map { Trip.parseSingle(it.json) }, tank)
+
+    /**
+     * Ergebnis von [load] samt dem Tankinhalt, mit dem es berechnet wurde. App, Hintergrund-Job und Widgets teilen
+     * sich eine Instanz ([Stores]); jedes Schreiben verwirft es, ein anderer Tankinhalt ebenso ([Trip.checkFuel]).
+     */
+    private var loaded: Pair<Double, List<Trip>>? = null
 
     @Synchronized
     fun load(): List<Trip> {
+        val tank = tankLiters()
+        loaded?.let { (t, trips) -> if (t == tank) return trips }
         val entries = readEntries()
-        val fix = singleFix(entries)
+        val fix = singleFix(entries, tank)
         return entries.values.map { Trip.parse(it, fix) }.sortedByDescending { it.startedAt ?: Instant.EPOCH }
+            .also { loaded = tank to it }
     }
 
     /** Alle Einzelfahrten (Teilfahrten zusammengeführter Einträge einzeln). */
@@ -588,6 +599,7 @@ class TripStore(
     @Synchronized
     fun clear() {
         file.delete()
+        loaded = null
     }
 
     /** Jüngste Fahrt vom Opel-Server (Importe zählen nicht, sonst würden Lücken nie nachgeladen). */

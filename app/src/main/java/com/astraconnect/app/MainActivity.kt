@@ -38,6 +38,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        // Zurück in der App (auch nach Stunden im Hintergrund): neuen Stand holen, falls der letzte Abruf älter ist
+        vm.onForeground()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         openVehicleFrom(intent)

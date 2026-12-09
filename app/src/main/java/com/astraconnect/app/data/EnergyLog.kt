@@ -44,8 +44,14 @@ data class BatteryUse(
  */
 class EnergyLog(private val file: File) {
 
+    /**
+     * Inhalt der Datei, nach Zeit sortiert. Die Datei wird nur einmal gelesen – App, Hintergrund-Job und
+     * Widgets teilen sich dieselbe Instanz ([Stores]), Änderungen laufen alle hier durch.
+     */
+    private var cache: List<EnergySnapshot>? = null
+
     @Synchronized
-    fun all(): List<EnergySnapshot> = parse(DataFile.readArray(file))
+    fun all(): List<EnergySnapshot> = cache ?: parse(DataFile.readArray(file)).sortedBy { it.at }.also { cache = it }
 
     private fun parse(arr: JSONArray) = arr.objects().mapNotNull { o ->
         val at = parseInstant(o.str("at")) ?: return@mapNotNull null
@@ -57,15 +63,17 @@ class EnergyLog(private val file: File) {
     fun record(status: VehicleStatus): Boolean {
         val at = status.updatedAt ?: return false
         if (status.batteryPercent == null) return false
-        val list = all().toMutableList()
+        val list = all()
+        // Meist hat sich das Auto seit dem letzten Abruf nicht gemeldet – dann bleibt die Datei unberührt
         if (list.any { it.at == at }) return false
-        list += EnergySnapshot(at, status.mileageKm, status.batteryPercent, status.charging?.isCharging == true, status.fuelPercent)
-        save(list)
+        save(list + EnergySnapshot(at, status.mileageKm, status.batteryPercent, status.charging?.isCharging == true, status.fuelPercent))
         return true
     }
 
     private fun save(list: List<EnergySnapshot>) {
-        DataFile.write(file, toJson(list.sortedBy { it.at }.takeLast(MAX)).toString())
+        val kept = list.sortedBy { it.at }.takeLast(MAX)
+        DataFile.write(file, toJson(kept).toString())
+        cache = kept
     }
 
     private fun toJson(list: List<EnergySnapshot>): JSONArray {
@@ -94,6 +102,7 @@ class EnergyLog(private val file: File) {
     @Synchronized
     fun clear() {
         file.delete()
+        cache = null
     }
 
     companion object {
@@ -103,24 +112,36 @@ class EnergyLog(private val file: File) {
         /** So lange nach Fahrtende darf die erste Meldung schon „lädt“ sein und trotzdem als Ankunft gelten. */
         private val CHARGE_START_WINDOW: Duration = Duration.ofMinutes(20)
 
+        /**
+         * Akku-Verbrauch je Fahrt. Sucht die Messpunkte per Binärsuche in der sortierten Liste statt sie für jede
+         * Fahrt ganz zu durchlaufen – bei Tausenden Fahrten und bis zu [MAX] Messpunkten macht das den Unterschied.
+         */
         fun compute(trips: List<Trip>, snaps: List<EnergySnapshot>, capacityKwh: Double): Map<String, BatteryUse> {
             val sorted = snaps.sortedBy { it.at }
             val result = mutableMapOf<String, BatteryUse>()
             if (sorted.isEmpty()) return result
 
-            data class Window(val before: EnergySnapshot, val after: EnergySnapshot)
+            /** Indizes der Messpunkte vor und nach einer Fahrt in [sorted]. */
+            data class Window(val before: Int, val after: Int)
             val windows = mutableMapOf<String, Window>()
 
             for (t in trips) {
                 val start = t.startedAt ?: continue
                 val stop = t.stoppedAt ?: continue
-                val before = sorted.lastOrNull { s ->
-                    !s.at.isAfter(start.plus(TOL)) &&
-                        (s.mileage == null || t.startMileage == null || s.mileage <= t.startMileage + 1)
+                // Letzter Messpunkt bis Fahrtbeginn (mit Toleranz), dessen Kilometerstand nicht schon hinter dem Start liegt
+                val latest = start.plus(TOL)
+                var b = sorted.partitionPoint { it.at.isAfter(latest) } - 1
+                while (b >= 0 && !sorted[b].let { s -> s.mileage == null || t.startMileage == null || s.mileage <= t.startMileage + 1 }) b--
+                if (b < 0) {
+                    result[t.key] = BatteryUse(null, null, null, false,
+                        "Kein Messpunkt vor dieser Fahrt (Aufzeichnung lief noch nicht).")
+                    continue
                 }
-                val after = before?.let { b ->
-                    sorted.firstOrNull { s ->
-                        s.at.isAfter(b.at) && if (s.mileage != null && t.endMileage != null) {
+                val before = sorted[b]
+                // Erster Messpunkt danach, der das Fahrtende zeigt
+                var a = b + 1
+                while (a < sorted.size && !sorted[a].let { s ->
+                        s.at.isAfter(before.at) && if (s.mileage != null && t.endMileage != null) {
                             // Kilometerstand zeigt das Fahrtende → zählt, auch wenn Opels Endzeit der Fahrt
                             // später liegt als die letzte Meldung des Autos (sonst erst ab der nächsten Fahrt)
                             s.mileage >= t.endMileage - 1
@@ -128,35 +149,36 @@ class EnergyLog(private val file: File) {
                             !s.at.isBefore(stop.minus(TOL))
                         }
                     }
-                }
-                if (before == null) {
-                    result[t.key] = BatteryUse(null, null, null, false,
-                        "Kein Messpunkt vor dieser Fahrt (Aufzeichnung lief noch nicht).")
-                    continue
-                }
-                if (after == null) {
+                ) a++
+                if (a == sorted.size) {
                     result[t.key] = BatteryUse(before.soc, null, null, false,
                         "Noch kein Messpunkt nach dieser Fahrt – das Auto hat seinen Ladestand seitdem nicht gemeldet. " +
                             "Der Wert erscheint, sobald es sich wieder meldet.")
                     continue
                 }
-                windows[t.key] = Window(before, after)
+                windows[t.key] = Window(b, a)
             }
 
+            val tripByKey = HashMap<String, Trip>()
+            trips.forEach { tripByKey.putIfAbsent(it.key, it) }
+
             // Fahrten, die sich dasselbe Messpunkt-Paar teilen, gemeinsam auswerten
-            windows.entries.groupBy { it.value }.forEach { (w, entries) ->
-                val socB = w.before.soc
-                val socA = w.after.soc
-                val between = sorted.filter { it.at.isAfter(w.before.at) && it.at.isBefore(w.after.at) }
-                val group = entries.mapNotNull { e -> trips.firstOrNull { it.key == e.key } }
+            windows.entries.groupBy { sorted[it.value.before] to sorted[it.value.after] }.forEach { (pair, entries) ->
+                val (before, after) = pair
+                val w = entries.first().value
+                val socB = before.soc
+                val socA = after.soc
+                // Nur die Messpunkte zwischen den beiden Indizes können zeitlich dazwischen liegen
+                val between = sorted.subList(w.before + 1, w.after).filter { it.at.isAfter(before.at) && it.at.isBefore(after.at) }
+                val group = entries.mapNotNull { e -> tripByKey[e.key] }
                 val totalKm = group.sumOf { it.distanceKm ?: 0.0 }
                 val shared = group.size > 1
                 // Direkt nach dem Abstellen eingesteckt: Die erste Meldung danach ist schon „lädt“, zeigt aber
                 // noch (fast) den Ladestand bei Ankunft → verwendbar, solange er nicht über dem Start liegt.
                 val lastStop = group.mapNotNull { it.stoppedAt }.maxOrNull()
-                val chargeStartedAtArrival = w.after.charging && socB != null && socA != null && socA <= socB &&
-                    lastStop != null && !w.after.at.isAfter(lastStop.plus(CHARGE_START_WINDOW))
-                val charged = between.any { it.charging } || (w.after.charging && !chargeStartedAtArrival) ||
+                val chargeStartedAtArrival = after.charging && socB != null && socA != null && socA <= socB &&
+                    lastStop != null && !after.at.isAfter(lastStop.plus(CHARGE_START_WINDOW))
+                val charged = between.any { it.charging } || (after.charging && !chargeStartedAtArrival) ||
                     (socB != null && socA != null && socA > socB + 0.5) ||
                     between.zipWithNext().any { (a, b) -> a.soc != null && b.soc != null && b.soc > a.soc + 0.5 }
 
@@ -220,4 +242,18 @@ object Stores {
         costs.remove(vehicleId)
         track.remove(vehicleId)
     }
+}
+
+/**
+ * Binärsuche: erster Index, ab dem [pred] gilt; [List.size], wenn nie. Die Liste muss so sortiert sein, dass
+ * [pred] erst für alle Einträge false und danach für alle true ist (z. B. „Zeit nach X“ bei Sortierung nach Zeit).
+ */
+internal inline fun <T> List<T>.partitionPoint(pred: (T) -> Boolean): Int {
+    var lo = 0
+    var hi = size
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (pred(this[mid])) hi = mid else lo = mid + 1
+    }
+    return lo
 }

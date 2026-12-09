@@ -12,7 +12,6 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.astraconnect.app.widget.Widgets
-import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /**
@@ -24,7 +23,7 @@ class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     override suspend fun doWork(): Result {
         val ctx = applicationContext
         val store = SecureStore(ctx)
-        val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build()
+        val http = Http.client
         val auth = AuthRepository(store, http)
         if (!auth.isLoggedIn) return Result.success()
         // Ohne abgerufene Fahrzeugliste nur das gewählte (falls bekannt)

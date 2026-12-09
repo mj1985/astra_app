@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import okhttp3.OkHttpClient
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
@@ -338,7 +337,7 @@ object ChargeLimit {
         ctx: Context, v: Car, failTitle: String?, failPrefix: String, cmd: RemoteCommand, waitFor: Duration = Duration.ofSeconds(120),
     ): CommandUpdate? {
         val store = SecureStore(ctx)
-        val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(40, TimeUnit.SECONDS).build()
+        val http = Http.client
         val remote = RemoteControl(store, AuthRepository(store, http), http)
         try {
             if (!remote.isActivated) {
