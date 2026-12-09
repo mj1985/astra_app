@@ -1,6 +1,7 @@
 package com.astraconnect.app.ui
 
 import android.annotation.SuppressLint
+import android.content.ClipData
 import android.graphics.Bitmap
 import android.net.Uri
 import android.webkit.WebResourceRequest
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -39,6 +42,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -48,21 +52,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.astraconnect.app.AppViewModel
 import com.astraconnect.app.data.ApiConfig
 import com.astraconnect.app.data.Currency
+import kotlinx.coroutines.launch
 
 @Composable
 fun LoginScreen(vm: AppViewModel) {
@@ -80,11 +83,14 @@ fun LoginScreen(vm: AppViewModel) {
     var country by rememberSaveable { mutableStateOf(vm.auth.country) }
     var clientId by rememberSaveable { mutableStateOf(vm.auth.clientId) }
     val market = ApiConfig.market(country)
-    var secret by rememberSaveable { mutableStateOf(vm.auth.clientSecret) }
+    // Zustand des sicheren Eingabefelds; secretText() liest immer den aktuellen Inhalt
+    val secretState = rememberTextFieldState(vm.auth.clientSecret)
+    fun secretText() = secretState.text.toString()
     var showSecret by remember { mutableStateOf(false) }
     var advanced by rememberSaveable { mutableStateOf(vm.auth.clientSecret.isBlank()) }
     var manualCode by rememberSaveable { mutableStateOf("") }
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     val ui = vm.ui
 
     Scaffold { pad ->
@@ -107,11 +113,11 @@ fun LoginScreen(vm: AppViewModel) {
                 onSelect = { m ->
                     // Client-ID und Secret nur mitziehen, wenn sie nicht von Hand geändert wurden.
                     if (clientId.isBlank() || ApiConfig.isMarketClientId(clientId.trim())) {
-                        if (secret.isBlank() || secret.trim() == ApiConfig.builtInSecret(clientId)) {
-                            secret = ApiConfig.builtInSecret(m.clientId)
+                        if (secretText().isBlank() || secretText().trim() == ApiConfig.builtInSecret(clientId)) {
+                            secretState.setTextAndPlaceCursorAtEnd(ApiConfig.builtInSecret(m.clientId))
                         }
                         clientId = m.clientId
-                        if (secret.isBlank()) advanced = true
+                        if (secretText().isBlank()) advanced = true
                     }
                     country = m.code
                 },
@@ -122,8 +128,8 @@ fun LoginScreen(vm: AppViewModel) {
 
             Button(
                 onClick = {
-                    vm.saveClientConfig(country, clientId, secret)
-                    if (secret.isBlank()) { advanced = true; vm.showError("Bitte zuerst das Client-Secret eintragen.") }
+                    vm.saveClientConfig(country, clientId, secretText())
+                    if (secretText().isBlank()) { advanced = true; vm.showError("Bitte zuerst das Client-Secret eintragen.") }
                     else { vm.showError(null); showWeb = true }
                 },
                 enabled = !ui.loggingIn,
@@ -150,11 +156,10 @@ fun LoginScreen(vm: AppViewModel) {
                     value = clientId, onValueChange = { clientId = it },
                     label = { Text("Client-ID") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = secret, onValueChange = { secret = it },
-                    label = { Text("Client-Secret") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = if (showSecret) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                OutlinedSecureTextField(
+                    state = secretState,
+                    label = { Text("Client-Secret") }, modifier = Modifier.fillMaxWidth(),
+                    textObfuscationMode = if (showSecret) TextObfuscationMode.Visible else TextObfuscationMode.System,
                     trailingIcon = {
                         IconButton(onClick = { showSecret = !showSecret }) {
                             Icon(if (showSecret) Icons.Filled.VisibilityOff else Icons.Filled.Visibility, null)
@@ -172,8 +177,9 @@ fun LoginScreen(vm: AppViewModel) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 OutlinedButton(onClick = {
-                    vm.saveClientConfig(country, clientId, secret)
-                    clipboard.setText(AnnotatedString(vm.auth.authorizeUrl()))
+                    vm.saveClientConfig(country, clientId, secretText())
+                    val link = vm.auth.authorizeUrl()
+                    scope.launch { clipboard.setClipEntry(ClipData.newPlainText("Anmelde-Link", link).toClipEntry()) }
                 }) { Text("Anmelde-Link kopieren") }
                 OutlinedTextField(
                     value = manualCode, onValueChange = { manualCode = it },
@@ -181,7 +187,7 @@ fun LoginScreen(vm: AppViewModel) {
                 )
                 Button(
                     onClick = {
-                        vm.saveClientConfig(country, clientId, secret)
+                        vm.saveClientConfig(country, clientId, secretText())
                         val code = manualCode.substringAfter("code=").substringBefore("&").trim()
                         vm.onAuthCode(code)
                     },

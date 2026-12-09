@@ -6,7 +6,6 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -64,24 +63,25 @@ class WidgetConfigActivity : ComponentActivity() {
                         )
                         vehicles.forEach { v ->
                             val model = VehicleProfile.load(this@WidgetConfigActivity, v.id).model
+                            // Auswahl-Eintrag: Tippen auf die ganze Zeile wählt aus, der RadioButton zeigt nur an
                             ListItem(
-                                headlineContent = { Text(Garage.displayName(v, model)) },
+                                selected = current == v.id,
+                                onClick = { done(widgetId, v.id) },
                                 supportingContent = {
                                     Text(listOfNotNull(model?.name, v.vin.takeLast(6).takeIf { it.isNotBlank() }?.let { "VIN …$it" }).joinToString(" · "))
                                 },
                                 leadingContent = { Icon(Icons.Filled.DirectionsCar, null) },
-                                trailingContent = { RadioButton(selected = current == v.id, onClick = { done(widgetId, v.id) }) },
-                                modifier = Modifier.clickable { done(widgetId, v.id) },
-                            )
+                                trailingContent = { RadioButton(selected = current == v.id, onClick = null) },
+                            ) { Text(Garage.displayName(v, model)) }
                         }
                         HorizontalDivider(Modifier.padding(vertical = 4.dp))
                         ListItem(
-                            headlineContent = { Text("Dem in der App gewählten Fahrzeug folgen") },
+                            selected = current == null,
+                            onClick = { done(widgetId, null) },
                             supportingContent = { Text("Wechselt mit, wenn du in der App das Fahrzeug umschaltest.") },
                             leadingContent = { Icon(Icons.Filled.SyncAlt, null) },
-                            trailingContent = { RadioButton(selected = current == null, onClick = { done(widgetId, null) }) },
-                            modifier = Modifier.clickable { done(widgetId, null) },
-                        )
+                            trailingContent = { RadioButton(selected = current == null, onClick = null) },
+                        ) { Text("Dem in der App gewählten Fahrzeug folgen") }
                     }
                 }
             }

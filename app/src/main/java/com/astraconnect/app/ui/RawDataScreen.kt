@@ -1,5 +1,6 @@
 package com.astraconnect.app.ui
 
+import android.content.ClipData
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -16,15 +17,17 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.toClipEntry
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.astraconnect.app.AppViewModel
+import kotlinx.coroutines.launch
 
 /** Zeigt die unveränderten API-Antworten – hilfreich, um weitere Felder deines Autos zu entdecken. */
 @Composable
@@ -36,12 +39,15 @@ fun RawDataScreen(vm: AppViewModel) {
         1 -> vm.ui.rawMaintenance ?: "Kein separater Wartungs-Endpunkt verfügbar (Daten ggf. im Status enthalten)."
         else -> vm.ui.rawVehicles
     } ?: "Keine Daten geladen."
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
 
     Column(Modifier.fillMaxSize().padding(16.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
             tabs.forEachIndexed { i, t -> FilterChip(selected = tab == i, onClick = { tab = i }, label = { Text(t) }) }
-            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(text)) }) { Text("Kopieren") }
+            OutlinedButton(onClick = {
+                scope.launch { clipboard.setClipEntry(ClipData.newPlainText("Rohdaten", text).toClipEntry()) }
+            }) { Text("Kopieren") }
         }
         SelectionContainer(Modifier.padding(top = 12.dp).verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState())) {
             Text(text, fontFamily = FontFamily.Monospace, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurface)

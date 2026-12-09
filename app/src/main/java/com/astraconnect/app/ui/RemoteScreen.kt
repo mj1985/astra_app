@@ -18,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.BatteryChargingFull
@@ -42,11 +44,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -62,7 +66,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.astraconnect.app.AppViewModel
@@ -79,11 +82,17 @@ fun RemoteScreen(vm: AppViewModel) {
     if (vm.ui.remoteActivated) RemoteControls(vm) else RemoteSetup(vm)
 }
 
+/** MyOpel-PIN: nur Ziffern, höchstens 4 – eingefügter Text wird bereinigt statt abgelehnt. */
+private val PinInput = InputTransformation {
+    val digits = asCharSequence().filter(Char::isDigit).take(4)
+    if (digits.length != length) replace(0, length, digits)
+}
+
 @Composable
 private fun RemoteSetup(vm: AppViewModel) {
     val ui = vm.ui
     var sms by rememberSaveable { mutableStateOf("") }
-    var pin by rememberSaveable { mutableStateOf("") }
+    val pin = rememberTextFieldState()
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -120,15 +129,15 @@ private fun RemoteSetup(vm: AppViewModel) {
                     label = { Text("SMS-Code") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                 )
-                OutlinedTextField(
-                    value = pin, onValueChange = { if (it.length <= 4) pin = it.filter(Char::isDigit) },
-                    label = { Text("MyOpel-PIN (4 Ziffern)") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                    visualTransformation = PasswordVisualTransformation(),
+                OutlinedSecureTextField(
+                    state = pin,
+                    label = { Text("MyOpel-PIN (4 Ziffern)") }, modifier = Modifier.fillMaxWidth(),
+                    inputTransformation = PinInput,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 )
                 Button(
-                    onClick = { vm.activateRemote(sms, pin) },
-                    enabled = !ui.remoteBusy && sms.isNotBlank() && pin.length == 4,
+                    onClick = { vm.activateRemote(sms, pin.text.toString()) },
+                    enabled = !ui.remoteBusy && sms.isNotBlank() && pin.text.length == 4,
                     modifier = Modifier.fillMaxWidth(),
                 ) { Text("2. Aktivieren") }
             }
@@ -343,19 +352,23 @@ private fun ChargeLimitCard(vm: AppViewModel) {
     val limit = ui.chargeLimit
     val c = ui.status?.charging
     // Schieberegler lokal führen, erst beim Loslassen speichern
-    var pct by remember(limit.percent) { mutableStateOf(limit.percent.toFloat()) }
+    val slider = remember(limit.percent) {
+        SliderState(
+            value = limit.percent.toFloat(),
+            steps = (ChargeLimitPrefs.MAX_PCT - ChargeLimitPrefs.MIN_PCT) / 5 - 1,
+            trackRange = ChargeLimitPrefs.MIN_PCT.toFloat()..ChargeLimitPrefs.MAX_PCT.toFloat(),
+        )
+    }
 
     SectionCard(if (ui.vehicles.size > 1) "Ladelimit · ${ui.vehicleName}" else "Ladelimit", Icons.Filled.BatteryChargingFull) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Laden bei ${pct.roundToInt()} % pausieren", Modifier.weight(1f))
+            Text("Laden bei ${slider.value.roundToInt()} % pausieren", Modifier.weight(1f))
             Switch(checked = limit.enabled, onCheckedChange = { vm.setChargeLimit(limit.copy(enabled = it)) })
         }
         Slider(
-            value = pct,
-            onValueChange = { pct = it },
-            onValueChangeFinished = { vm.setChargeLimit(limit.copy(percent = pct.roundToInt())) },
-            valueRange = ChargeLimitPrefs.MIN_PCT.toFloat()..ChargeLimitPrefs.MAX_PCT.toFloat(),
-            steps = (ChargeLimitPrefs.MAX_PCT - ChargeLimitPrefs.MIN_PCT) / 5 - 1,
+            state = slider,
+            onValueChange = { slider.value = it },
+            onValueChangeFinished = { vm.setChargeLimit(limit.copy(percent = slider.value.roundToInt())) },
         )
         if (c?.nativeLimitActive == true) {
             Text(
