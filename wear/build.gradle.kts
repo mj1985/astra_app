@@ -72,23 +72,23 @@ kotlin {
 
 dependencies {
     implementation(project(":wear-shared"))
-    implementation("androidx.core:core-ktx:1.16.0")
+    implementation("androidx.core:core-ktx:1.18.0")
 
     // Tile
-    implementation("androidx.wear.tiles:tiles:1.5.0")
-    implementation("androidx.wear.protolayout:protolayout:1.3.0")
-    implementation("androidx.wear.protolayout:protolayout-material:1.3.0")
-    implementation("androidx.concurrent:concurrent-futures:1.2.0")
+    implementation("androidx.wear.tiles:tiles:1.6.2")
+    implementation("androidx.wear.protolayout:protolayout:1.4.2")
+    implementation("androidx.wear.protolayout:protolayout-material:1.4.2")
+    implementation("androidx.concurrent:concurrent-futures:1.3.0")
     // Nur für die Tile-Vorschau im Debug-Build (TilePreviewActivity)
-    debugImplementation("androidx.wear.tiles:tiles-renderer:1.5.0")
+    debugImplementation("androidx.wear.tiles:tiles-renderer:1.6.2")
     // Der Renderer bringt Guava nur zur Laufzeit mit – ohne das fehlt ListenableFuture beim Kompilieren
-    debugImplementation("com.google.guava:guava:33.2.1-android")
+    debugImplementation("com.google.guava:guava:33.8.0-android")
 
     // Complication
-    implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.2.1")
+    implementation("androidx.wear.watchface:watchface-complications-data-source-ktx:1.3.0")
 
     // Verbindung zum Handy
     implementation("com.google.android.gms:play-services-wearable:19.0.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.11.0")
 }

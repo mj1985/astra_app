@@ -16,11 +16,11 @@ jobs:
       # Zertifikat von BlitzLink 1.0 – mit einem anderen Schlüssel ließe sich die APK nicht als Update installieren
       EXPECTED_CERT: "0B:70:D8:86:2A:45:09:CB:0F:E2:F4:81:6F:FD:CF:0B:9C:8B:F1:B6:42:CD:10:62:A5:59:83:34:1D:41:20:A8"
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"

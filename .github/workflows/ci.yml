@@ -1,0 +1,43 @@
+# Prüft jeden Push auf main (und Pull Requests): Unit-Tests und Lint für Handy-App, Uhr-App und wear-shared.
+# Braucht keine Secrets – es wird nur Debug gebaut. Bei Fehlern liegen die Berichte als Artefakt am Lauf.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Tests und Lint
+        run: ./gradlew testDebugUnitTest lintDebug --continue
+
+      - name: Berichte hochladen
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: berichte
+          path: |
+            */build/reports/
+            */build/test-results/
+          retention-days: 14

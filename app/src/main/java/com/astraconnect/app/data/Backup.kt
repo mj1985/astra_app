@@ -56,7 +56,7 @@ class Backup(private val ctx: Context) {
     }
 
     fun restore(text: String): RestoreResult {
-        val o = runCatching { JSONObject(text.trim().removePrefix("﻿")) }.getOrNull()
+        val o = runCatching { JSONObject(text.trim().removePrefix("\uFEFF")) }.getOrNull()
         if (o == null || o.optString("format") != FORMAT) throw IllegalArgumentException("Die Datei ist keine BlitzLink-Sicherung.")
         o.optJSONObject("places")?.let { Stores.places(ctx).restore(it) }
         o.optJSONObject("settings")?.let(settings::restore)

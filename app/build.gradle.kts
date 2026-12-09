@@ -60,6 +60,10 @@ android {
     buildFeatures {
         compose = true
     }
+    lint {
+        // Lint prüft auch die lokale local.properties (nicht im Repo): Dort funktioniert „C:/…“, Lint will „C\:/…“
+        disable += "PropertyEscape"
+    }
 }
 
 // Debug-Builds: fester, hoher versionCode – verhindert „INSTALL_FAILED_VERSION_DOWNGRADE“ beim Neuinstallieren
@@ -76,23 +80,23 @@ kotlin {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2025.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    implementation("androidx.core:core-ktx:1.16.0")
-    implementation("androidx.activity:activity-compose:1.10.1")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.3")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.3")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("androidx.core:core-ktx:1.18.0")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
-    implementation("androidx.work:work-runtime-ktx:2.10.3")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.documentfile:documentfile:1.1.0")
     // Karten (OpenStreetMap)
     implementation("org.osmdroid:osmdroid-android:6.1.20")
@@ -102,5 +106,5 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     // Echte org.json-Implementierung für Unit-Tests (Android-Stub liefert nur Defaultwerte)
-    testImplementation("org.json:json:20240303")
+    testImplementation("org.json:json:20260814")
 }

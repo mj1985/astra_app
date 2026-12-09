@@ -415,7 +415,7 @@ class TripStore(
      */
     @Synchronized
     fun importMyop(text: String, vin: String?): ImportResult {
-        val root = text.trim().removePrefix("﻿")
+        val root = text.trim().removePrefix("\uFEFF")
         val vehicles: List<JSONObject> = when {
             root.startsWith("[") -> JSONArray(root).objects()
             root.startsWith("{") -> JSONObject(root).let { o ->
@@ -624,7 +624,7 @@ class TripStore(
         fun place(addr: String?, p: LatLon?) = listOfNotNull(placeName(p), addr ?: p?.let { String.format(Locale.US, "%.5f, %.5f", it.lat, it.lon) })
             .joinToString(" – ")
 
-        val sb = StringBuilder("﻿")
+        val sb = StringBuilder("\uFEFF")
         sb.appendLine("Datum;Abfahrt;Ankunft;Startort;Zielort;km-Stand Start;km-Stand Ende;Strecke km;Kategorie;Zweck / Notiz;Kraftstoff l;Ø Kraftstoff l/100 km;Strom kWh;Akku Start %;Akku Ende %;Akku-Verbrauch kWh (berechnet);kWh/100 km;Kosten ${Currency.current.symbol}")
         trips.sortedBy { it.startedAt ?: Instant.EPOCH }.forEach { t ->
             val b = battery[t.key]

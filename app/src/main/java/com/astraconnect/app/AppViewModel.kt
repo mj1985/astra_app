@@ -46,7 +46,7 @@ import com.astraconnect.app.data.SecureStore
 import com.astraconnect.app.data.SnapshotWorker
 import com.astraconnect.app.data.StellantisApi
 import com.astraconnect.app.data.Stores
-import com.astraconnect.app.data.TripFollow
+import com.astraconnect.app.data.StatusUpdate
 import com.astraconnect.app.data.TrackPoint
 import com.astraconnect.app.data.Trip
 import com.astraconnect.app.data.TripCategory
@@ -291,15 +291,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val m = async { api.maintenance(selected.id) }
                 api.status(selected.id) to m.await()
             }
-            val status = VehicleStatus.parse(statusJson, maintenance)
             // Bewusst für selected.id gespeichert – auch wenn inzwischen umgeschaltet wurde
-            val newPoint = withContext(Dispatchers.IO) {
-                Stores.energy(app, selected.id).record(status)
-                Stores.track(app, selected.id).record(status)
-            }
-            TripFollow.onStatus(app, status)
-            VehicleSettings(app, selected.id).cacheStatus(statusJson, maintenance)
-            Notifier.check(app, selected.id, status)
+            val stored = withContext(Dispatchers.IO) { StatusUpdate.process(app, selected.id, statusJson, maintenance) }
+            val status = stored.status
             // Ladelimit prüfen, ohne die Anzeige aufzuhalten (kann bis zu 2 Min. auf das Auto warten)
             viewModelScope.launch(Dispatchers.IO) { ChargeLimit.check(app, selected.id, status) }
             // Neue Fahrten kann der Hintergrund-Job eingetragen haben
@@ -312,7 +306,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 rawStatus = statusJson.toString(2),
                 rawMaintenance = maintenance?.toString(2),
                 trips = trips,
-                routeVersion = if (newPoint) ui.routeVersion + 1 else ui.routeVersion,
+                routeVersion = if (stored.newPosition) ui.routeVersion + 1 else ui.routeVersion,
             )
             recomputeBattery()
             // Adressen neuer Fahrten (z. B. vom Hintergrund-Job) auflösen – im Hintergrund, ohne den Abruf aufzuhalten
@@ -856,17 +850,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             ui = ui.copy(error = "Kein Fahrzeug geladen.")
             return
         }
+        // Eintrag vor dem Senden anlegen: Eine schnelle Rückmeldung des Servers fände ihn sonst noch nicht
+        // und ginge verloren – der Befehl bliebe dann bei „Gesendet …“ stehen
+        val id = RemoteControl.newCommandId()
+        ui = ui.copy(
+            remoteBusy = true,
+            commands = listOf(CommandEntry(id, name, Instant.now(), "Gesendet …", false, false)) + ui.commands.take(19),
+        )
+        fun notSent(reason: String?) {
+            ui = ui.copy(commands = ui.commands.map {
+                if (it.id == id) it.copy(status = "Nicht gesendet: $reason", final = true, success = false) else it
+            })
+        }
         viewModelScope.launch {
-            ui = ui.copy(remoteBusy = true)
             try {
-                val id = remote.send(vin, service, params)
-                ui = ui.copy(commands = listOf(CommandEntry(id, name, Instant.now(), "Gesendet …", false, false)) + ui.commands.take(19))
+                remote.send(vin, service, params, id)
             } catch (e: AuthExpiredException) {
+                notSent(e.message)
                 ui = ui.copy(loggedIn = false, error = e.message)
             } catch (e: Exception) {
-                ui = ui.copy(
-                    commands = listOf(CommandEntry("err-${System.nanoTime()}", name, Instant.now(), "Nicht gesendet: ${e.message}", true, false)) + ui.commands.take(19)
-                )
+                notSent(e.message)
             } finally {
                 ui = ui.copy(remoteBusy = false)
             }

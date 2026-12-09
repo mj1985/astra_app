@@ -24,20 +24,20 @@ import androidx.work.workDataOf
 import com.astraconnect.app.R
 import com.astraconnect.app.data.AuthExpiredException
 import com.astraconnect.app.data.AuthRepository
+import com.astraconnect.app.data.ChargeLimit
 import com.astraconnect.app.data.Garage
 import com.astraconnect.app.data.Http
 import com.astraconnect.app.data.Notifier
 import com.astraconnect.app.data.RemoteCommand
 import com.astraconnect.app.data.RemoteControl
 import com.astraconnect.app.data.SecureStore
+import com.astraconnect.app.data.StatusUpdate
 import com.astraconnect.app.data.StellantisApi
 import com.astraconnect.app.data.VehicleSettings
 import com.astraconnect.app.data.VehicleStatus
 import com.astraconnect.app.ui.pct
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
@@ -234,6 +234,8 @@ class WidgetCommandWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         val remote = RemoteControl(store, auth, http)
         val failed = "${cmd.label} fehlgeschlagen"
         fun report(title: String, text: String) = Notifier.remoteResult(ctx, vehicleId, title, text)
+        /** Nach dem Befehl abgerufener Stand – fürs Ladelimit am Ende. */
+        var fresh: Pair<String, VehicleStatus>? = null
         try {
             if (!auth.isLoggedIn) {
                 report(failed, "Nicht bei Opel angemeldet – bitte die App öffnen.")
@@ -251,15 +253,16 @@ class WidgetCommandWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             }
             val settings = VehicleSettings(ctx, vehicle.id)
             val c = cmd.command(settings.cachedStatus)
-            val id = remote.send(vin, c.service, c.params)
-            val result = withTimeoutOrNull(120_000) { remote.updates.first { it.correlationId == id && it.final } }
+            val (_, result) = remote.sendAndAwait(vin, c.service, c.params, timeoutMs = 120_000)
             when {
                 result == null -> report("${cmd.label} gesendet", "Keine Rückmeldung vom Auto innerhalb von 2 Minuten.")
                 result.success -> {
                     cmd.doneTitle?.let { report(it, result.label) }
-                    // Neuen Stand holen, damit Klima-/Schloss-/Lade-Taste stimmen
+                    // Neuen Stand holen, damit Klima-/Schloss-/Lade-Taste stimmen – und wie jeden Abruf auswerten
+                    // (Messpunkt, Standort, Benachrichtigungen)
                     if (cmd != WidgetCommand.HORN && cmd != WidgetCommand.LIGHTS) {
-                        runCatching { settings.cacheStatus(StellantisApi(auth, http).status(vehicle.id)) }
+                        runCatching { StatusUpdate.process(ctx, vehicle.id, StellantisApi(auth, http).status(vehicle.id)) }
+                            .getOrNull()?.let { fresh = vehicle.id to it.status }
                     }
                 }
                 else -> report(failed, result.label)
@@ -275,6 +278,9 @@ class WidgetCommandWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
             remote.disconnect()
             PendingCommands.remove(ctx, cmd.pendingKey(vehicleId))
             Widgets.updateAll(ctx)
+            // Ladelimit zuletzt: Es kann bis zu 2 Minuten auf das Auto warten, die Taste soll so lange nicht „läuft“ zeigen.
+            // Z. B. nach „Laden starten“ über dem Limit pausiert es gleich wieder, statt erst beim nächsten Abruf.
+            fresh?.let { (id, status) -> ChargeLimit.check(ctx, id, status) }
         }
     }
 }

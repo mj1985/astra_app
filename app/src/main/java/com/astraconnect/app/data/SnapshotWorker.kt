@@ -51,16 +51,9 @@ class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     private suspend fun poll(ctx: Context, api: StellantisApi, vehicleId: String) {
-        val settings = VehicleSettings(ctx, vehicleId)
-        val log = Stores.energy(ctx, vehicleId)
-        val before = log.all().lastOrNull()
-        val json = api.status(vehicleId)
-        val status = VehicleStatus.parse(json, settings.cachedMaintenance)
-        log.record(status)
-        Stores.track(ctx, vehicleId).record(status)
-        TripFollow.onStatus(ctx, status)
-        settings.cacheStatus(json)
-        Notifier.check(ctx, vehicleId, status)
+        val stored = StatusUpdate.process(ctx, vehicleId, api.status(vehicleId))
+        val status = stored.status
+        val before = stored.previous
         ChargeLimit.check(ctx, vehicleId, status)
 
         val moved = before?.mileage != null && status.mileageKm != null && status.mileageKm > before.mileage + 0.5

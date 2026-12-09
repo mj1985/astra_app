@@ -1,16 +1,23 @@
 package com.astraconnect.app.data
 
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
@@ -103,6 +110,8 @@ class RemoteControl(
     private var connectedToken: String? = null
     private var idleJob: Job? = null
     private val pending = ConcurrentHashMap<String, Pending>()
+    /** Kennung dieser Instanz im Log – App und Widget-Job haben je eine eigene Verbindung. */
+    private val logId = "rc" + Integer.toHexString(System.identityHashCode(this))
 
     private data class Pending(val vin: String, val service: String, val params: JSONObject, var retried: Boolean = false)
 
@@ -151,13 +160,24 @@ class RemoteControl(
 
     // ------------------------------------------------------------------ Befehle
 
-    /** Sendet einen Befehl und liefert die Korrelations-ID. Ergebnisse kommen über [updates]. */
-    suspend fun send(vin: String, service: String, params: JSONObject): String {
-        val id = UUID.randomUUID().toString().replace("-", "") +
-            ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"))
+    /**
+     * Sendet einen Befehl und liefert die Korrelations-ID. Ergebnisse kommen über [updates] – das hebt nichts auf:
+     * Wer auf die Antwort wartet, muss vor dem Senden zuhören ([sendAndAwait]) bzw. die [id] vorher mit
+     * [newCommandId] erzeugen und sich merken.
+     */
+    suspend fun send(vin: String, service: String, params: JSONObject, id: String = newCommandId()): String {
         pending[id] = Pending(vin, service, params)
         publish(id, forceToken = false)
         return id
+    }
+
+    /**
+     * Sendet einen Befehl und wartet bis zu [timeoutMs] auf die endgültige Rückmeldung (null = keine gekommen).
+     * Hört schon vor dem Senden zu – eine schnelle Antwort ginge sonst verloren. Liefert Korrelations-ID und Ergebnis.
+     */
+    suspend fun sendAndAwait(vin: String, service: String, params: JSONObject, timeoutMs: Long): Pair<String, CommandUpdate?> {
+        val id = newCommandId()
+        return id to awaitFinal(updates, id, timeoutMs) { send(vin, service, params, id) }
     }
 
     private suspend fun publish(correlationId: String, forceToken: Boolean) = withContext(Dispatchers.IO) {
@@ -172,13 +192,15 @@ class RemoteControl(
             .put("req_date", ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'")))
             .put("vin", p.vin)
             .put("req_parameters", p.params)
-        c.publish(REQ_TOPIC + customer + p.service, MqttMessage(payload.toString().toByteArray()).apply { qos = 0; isRetained = false })
+        Log.i(TAG, "$logId sende ${p.service} ${short(correlationId)} (neues Token erzwungen: $forceToken)")
+        c.publish(REQ_TOPIC + customer + p.service,MqttMessage(payload.toString().toByteArray()).apply { qos = 0; isRetained = false })
         scheduleIdleDisconnect()
     }
 
     private suspend fun ensureConnected(token: String, customer: String): MqttClient = mqttMutex.withLock {
         client?.let { if (it.isConnected && connectedToken == token) return@withLock it }
         disconnectInternal()
+        Log.i(TAG, "$logId verbinde")
         val c = MqttClient("ssl://$MQTT_HOST:$MQTT_PORT", "", MemoryPersistence())
         val opts = MqttConnectOptions().apply {
             userName = MQTT_USER
@@ -190,7 +212,9 @@ class RemoteControl(
             isAutomaticReconnect = false
         }
         c.setCallback(object : MqttCallback {
-            override fun connectionLost(cause: Throwable?) {}
+            override fun connectionLost(cause: Throwable?) {
+                Log.w(TAG, "$logId Verbindung verloren: ${cause?.message ?: cause?.javaClass?.simpleName}")
+            }
             override fun deliveryComplete(token: IMqttDeliveryToken?) {}
             override fun messageArrived(topic: String, message: MqttMessage) = onMessage(topic, String(message.payload))
         })
@@ -211,6 +235,9 @@ class RemoteControl(
         val id = data.optString("correlation_id").ifBlank { return }
         val p = pending[id]
         var code = data.optString("return_code").ifBlank { data.optString("process_code") }
+        Log.i(TAG, "$logId Antwort ${short(id)}${if (p == null) " (fremder Befehl)" else ""}: " +
+            "return_code=${data.optString("return_code")} process_code=${data.optString("process_code")} " +
+            "reason=${data.optString("reason")} resp_data=${data.optJSONObject("resp_data")}")
         if (code.isBlank()) return
 
         if (code == "400") {
@@ -222,6 +249,7 @@ class RemoteControl(
                 _updates.tryEmit(CommandUpdate(id, code, "Token erneuern und erneut senden …", final = false, success = false))
                 scope.launch {
                     runCatching { publish(id, forceToken = true) }.onFailure {
+                        Log.w(TAG, "$logId Wiederholung von ${short(id)} fehlgeschlagen", it)
                         _updates.tryEmit(CommandUpdate(id, "failed", "Fehlgeschlagen: ${it.message}", final = true, success = false))
                     }
                 }
@@ -295,6 +323,7 @@ class RemoteControl(
     }
 
     private fun disconnectInternal() {
+        if (client != null) Log.i(TAG, "$logId trenne")
         client?.let { c -> runCatching { if (c.isConnected) c.disconnect(2000) }; runCatching { c.close() } }
         client = null
         connectedToken = null
@@ -308,6 +337,7 @@ class RemoteControl(
         val expires = store.get(K_MQTT_EXPIRES)?.toLongOrNull() ?: 0
         if (!force && access != null && now < expires - 60_000) return@withLock access
 
+        Log.i(TAG, "$logId hole neues MQTT-Token (erzwungen: $force)")
         val refresh = store.get(K_MQTT_REFRESH)
         val refreshExpires = store.get(K_MQTT_REFRESH_EXPIRES)?.toLongOrNull() ?: 0
         val url = apiUrl("/connectedcar/v4/virtualkey/remoteaccess/token")
@@ -371,6 +401,27 @@ class RemoteControl(
     }
 
     companion object {
+        /** Neue Korrelations-ID für einen Befehl (so erzeugt die MyOpel-App sie auch). */
+        fun newCommandId(): String = UUID.randomUUID().toString().replace("-", "") +
+            ZonedDateTime.now(ZoneOffset.UTC).format(DateTimeFormatter.ofPattern("yyyyMMddHHmmssSSS"))
+
+        /**
+         * Führt [send] aus und wartet bis zu [timeoutMs] auf die endgültige Rückmeldung zu [id] in [updates].
+         * Meldet sich dafür schon vor [send] an (UNDISPATCHED) – [updates] hebt nichts auf.
+         */
+        internal suspend fun awaitFinal(
+            updates: Flow<CommandUpdate>, id: String, timeoutMs: Long, send: suspend () -> Unit,
+        ): CommandUpdate? = coroutineScope {
+            val answer = async(start = CoroutineStart.UNDISPATCHED) {
+                withTimeoutOrNull(timeoutMs) { updates.first { it.correlationId == id && it.final } }
+            }
+            send()
+            answer.await()
+        }
+
+        private const val TAG = "RemoteControl"
+        /** Anfang der Korrelations-ID – reicht im Log zum Zuordnen. */
+        private fun short(id: String) = id.take(8)
         private const val MQTT_HOST = "mwa.mpsa.com"
         private const val MQTT_PORT = 8885
         private const val MQTT_USER = "IMA_OAUTH_ACCESS_TOKEN"

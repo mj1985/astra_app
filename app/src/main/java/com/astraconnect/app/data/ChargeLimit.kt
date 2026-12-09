@@ -9,10 +9,8 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withTimeoutOrNull
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalTime
@@ -348,9 +346,8 @@ object ChargeLimit {
                 failTitle?.let { notify(ctx, v, it, "${failPrefix}kein Fahrzeug bekannt, bitte die App öffnen.") }
                 return null
             }
-            val id = remote.send(vin, cmd.service, cmd.params)
-            return withTimeoutOrNull(waitFor.toMillis()) { remote.updates.first { it.correlationId == id && it.final } }
-                ?: CommandUpdate(id, "", "keine Rückmeldung", final = false, success = false)
+            val (id, answer) = remote.sendAndAwait(vin, cmd.service, cmd.params, waitFor.toMillis())
+            return answer ?: CommandUpdate(id, "", "keine Rückmeldung", final = false, success = false)
         } catch (e: AuthExpiredException) {
             Notifier.loginExpired(ctx)
             return null
