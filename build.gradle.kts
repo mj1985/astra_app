@@ -1,10 +1,12 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application") version "8.13.2" apply false
-    id("com.android.library") version "8.13.2" apply false
-    id("org.jetbrains.kotlin.android") version "2.3.21" apply false
-    id("org.jetbrains.kotlin.plugin.compose") version "2.3.21" apply false
+    id("com.android.application") version "9.5.3" apply false
+    id("com.android.library") version "9.5.3" apply false
+    // Seit AGP 9 kompiliert das Android-Plugin Kotlin selbst – das Kotlin-Plugin wird in keinem Modul mehr
+    // angewendet. Es steht nur hier, damit die neuere Kotlin-Version gilt statt der von AGP mitgebrachten.
+    id("org.jetbrains.kotlin.android") version "2.5.0" apply false
+    id("org.jetbrains.kotlin.plugin.compose") version "2.5.0" apply false
 }
 
 // Gemeinsam für Handy- und Uhr-App: gleiche Version und gleicher Release-Schlüssel –

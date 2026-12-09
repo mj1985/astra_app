@@ -1,12 +1,13 @@
 // Gemeinsames Datenformat von Handy- und Uhr-App (Wear OS)
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.android")
 }
 
 android {
     namespace = "com.astraconnect.shared"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         minSdk = 26

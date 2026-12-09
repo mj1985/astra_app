@@ -1,21 +1,22 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // Version und Signierung kommen aus der build.gradle.kts im Hauptordner (gemeinsam mit der Uhr-App)
-val appVersion: String by rootProject.extra
-val appVersionCode: Int by rootProject.extra
-val debugVersionCode: Int by rootProject.extra
-val releaseStoreFile: String by rootProject.extra
-val releaseStorePassword: String by rootProject.extra
-val releaseKeyAlias: String by rootProject.extra
-val releaseKeyPassword: String by rootProject.extra
+val appVersion = rootProject.extra["appVersion"] as String
+val appVersionCode = rootProject.extra["appVersionCode"] as Int
+val debugVersionCode = rootProject.extra["debugVersionCode"] as Int
+val releaseStoreFile = rootProject.extra["releaseStoreFile"] as String
+val releaseStorePassword = rootProject.extra["releaseStorePassword"] as String
+val releaseKeyAlias = rootProject.extra["releaseKeyAlias"] as String
+val releaseKeyPassword = rootProject.extra["releaseKeyPassword"] as String
 
 android {
     namespace = "com.astraconnect.app"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.astraconnect.app"
@@ -80,17 +81,17 @@ kotlin {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.06.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
 
-    implementation("androidx.core:core-ktx:1.18.0")
+    implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

@@ -1,21 +1,22 @@
 // Uhr-App (Wear OS): Tile und Complication. Daten und Befehle laufen über die Handy-App.
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
 }
 
 // Gleiche Version und gleicher Schlüssel wie die Handy-App (build.gradle.kts im Hauptordner)
-val appVersion: String by rootProject.extra
-val appVersionCode: Int by rootProject.extra
-val debugVersionCode: Int by rootProject.extra
-val releaseStoreFile: String by rootProject.extra
-val releaseStorePassword: String by rootProject.extra
-val releaseKeyAlias: String by rootProject.extra
-val releaseKeyPassword: String by rootProject.extra
+val appVersion = rootProject.extra["appVersion"] as String
+val appVersionCode = rootProject.extra["appVersionCode"] as Int
+val debugVersionCode = rootProject.extra["debugVersionCode"] as Int
+val releaseStoreFile = rootProject.extra["releaseStoreFile"] as String
+val releaseStorePassword = rootProject.extra["releaseStorePassword"] as String
+val releaseKeyAlias = rootProject.extra["releaseKeyAlias"] as String
+val releaseKeyPassword = rootProject.extra["releaseKeyPassword"] as String
 
 android {
     namespace = "com.astraconnect.wear"
-    compileSdk = 36
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         // Muss der Paket-ID der Handy-App entsprechen – sonst stellt die Data Layer API nichts zu
@@ -72,7 +73,7 @@ kotlin {
 
 dependencies {
     implementation(project(":wear-shared"))
-    implementation("androidx.core:core-ktx:1.18.0")
+    implementation("androidx.core:core-ktx:1.19.1")
 
     // Tile
     implementation("androidx.wear.tiles:tiles:1.6.2")
