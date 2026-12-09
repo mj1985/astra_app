@@ -51,7 +51,7 @@ class TrackLog(private val file: File) {
 
     @Synchronized
     private fun all(): MutableList<TrackPoint> = cache ?: run {
-        val arr = if (file.exists()) runCatching { JSONArray(file.readText()) }.getOrElse { JSONArray() } else JSONArray()
+        val arr = DataFile.readArray(file)
         (0 until arr.length()).mapNotNullTo(mutableListOf()) { i ->
             val a = arr.optJSONArray(i) ?: return@mapNotNullTo null
             TrackPoint(Instant.ofEpochSecond(a.optLong(0)), LatLon(a.optDouble(1), a.optDouble(2)))
@@ -83,10 +83,7 @@ class TrackLog(private val file: File) {
         list.forEach { p ->
             arr.put(JSONArray().put(p.at.epochSecond).put(Math.round(p.pos.lat * 100_000) / 100_000.0).put(Math.round(p.pos.lon * 100_000) / 100_000.0))
         }
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(arr.toString())
-        if (!tmp.renameTo(file)) { file.delete(); tmp.renameTo(file) }
+        DataFile.write(file, arr.toString())
     }
 
     private companion object {

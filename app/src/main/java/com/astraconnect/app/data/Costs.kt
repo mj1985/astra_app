@@ -162,14 +162,10 @@ class CostModel(
 class CostBook(private val file: File) {
 
     @Synchronized
-    private fun read(): JSONObject =
-        if (file.exists()) runCatching { JSONObject(file.readText()) }.getOrElse { JSONObject() } else JSONObject()
+    private fun read(): JSONObject = DataFile.readObject(file)
 
     @Synchronized
-    private fun write(o: JSONObject) {
-        file.parentFile?.mkdirs()
-        file.writeText(o.toString())
-    }
+    private fun write(o: JSONObject) = DataFile.write(file, o.toString())
 
     @Synchronized
     fun fuel(): List<FuelEntry> = read().arr("fuel").objects().mapNotNull { o ->

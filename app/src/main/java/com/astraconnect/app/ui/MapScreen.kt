@@ -33,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
@@ -226,7 +227,9 @@ private fun OsmMap(
     }
     AndroidView(
         factory = { map },
-        modifier = modifier,
+        // osmdroid zeichnet beim ersten Aufbau (Start-Zoom, dann Einpassen) über den eigenen Rahmen hinaus –
+        // ohne Abschneiden lägen die Kacheln über den Filter-Chips bzw. der unteren Leiste
+        modifier = modifier.clipToBounds(),
         update = { m ->
             m.overlayManager.tilesOverlay.setColorFilter(if (dark) MapStyle.dark else MapStyle.light)
             m.overlayManager.tilesOverlay.loadingBackgroundColor = ring

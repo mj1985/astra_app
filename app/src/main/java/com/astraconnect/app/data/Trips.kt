@@ -322,19 +322,11 @@ class TripStore(
     private data class Leaf(val json: JSONObject, val top: JSONObject)
 
     @Synchronized
-    private fun readEntries(): MutableMap<String, JSONObject> {
-        if (!file.exists()) return linkedMapOf()
-        val arr = runCatching { JSONArray(file.readText()) }.getOrElse { JSONArray() }
-        return arr.objects().associateByTo(linkedMapOf()) { it.optString("key") }
-    }
+    private fun readEntries(): MutableMap<String, JSONObject> =
+        DataFile.readArray(file).objects().associateByTo(linkedMapOf()) { it.optString("key") }
 
     @Synchronized
-    private fun write(entries: Map<String, JSONObject>) {
-        file.parentFile?.mkdirs()
-        val tmp = File(file.parentFile, file.name + ".tmp")
-        tmp.writeText(JSONArray(entries.values).toString())
-        tmp.renameTo(file).let { ok -> if (!ok) { file.delete(); tmp.renameTo(file) } }
-    }
+    private fun write(entries: Map<String, JSONObject>) = DataFile.write(file, JSONArray(entries.values).toString())
 
     private fun leaves(entries: Map<String, JSONObject>): List<Leaf> = entries.values.flatMap { top ->
         listOf(Leaf(top, top)) + top.arr("absorbed").objects().map { Leaf(it, top) }

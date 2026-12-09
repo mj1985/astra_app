@@ -141,6 +141,9 @@ private fun MainScreen(vm: AppViewModel) {
 
     ModalNavigationDrawer(
         drawerState = drawer,
+        // Auf der Karte gehören waagrechte Gesten (Verschieben, Zoomen mit zwei Fingern) der Karte – das Menü
+        // geht dort nur über ☰ auf. Ist es offen, bleiben die Gesten an: Wischen bzw. Tippen daneben schließt es.
+        gesturesEnabled = dest != Dest.MAP || drawer.isOpen,
         drawerContent = {
             ModalDrawerSheet {
                 Column(Modifier.padding(horizontal = 24.dp, vertical = 20.dp)) {

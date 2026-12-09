@@ -45,11 +45,7 @@ data class BatteryUse(
 class EnergyLog(private val file: File) {
 
     @Synchronized
-    fun all(): List<EnergySnapshot> {
-        if (!file.exists()) return emptyList()
-        val arr = runCatching { JSONArray(file.readText()) }.getOrElse { return emptyList() }
-        return parse(arr)
-    }
+    fun all(): List<EnergySnapshot> = parse(DataFile.readArray(file))
 
     private fun parse(arr: JSONArray) = arr.objects().mapNotNull { o ->
         val at = parseInstant(o.str("at")) ?: return@mapNotNull null
@@ -69,8 +65,7 @@ class EnergyLog(private val file: File) {
     }
 
     private fun save(list: List<EnergySnapshot>) {
-        file.parentFile?.mkdirs()
-        file.writeText(toJson(list.sortedBy { it.at }.takeLast(MAX)).toString())
+        DataFile.write(file, toJson(list.sortedBy { it.at }.takeLast(MAX)).toString())
     }
 
     private fun toJson(list: List<EnergySnapshot>): JSONArray {
