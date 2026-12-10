@@ -58,8 +58,10 @@ jobs:
           # Handy- und Uhr-App brauchen denselben Schlüssel, sonst finden sie sich nicht
           for f in "$APK" "$WEAR_APK"; do
             "$APKSIGNER" verify --print-certs "$f" | tee "$RUNNER_TEMP/apksigner.txt"
-            CERT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' "$RUNNER_TEMP/apksigner.txt" \
-              | tr a-f A-F | sed 's/../&:/g; s/:$//')
+            # Ältere apksigner schreiben „Signer #1 certificate …“, neuere „V2 Signer: certificate …“. Alle
+            # Signaturen müssen dasselbe Zertifikat haben – mehrere verschiedene ergeben mehrere Zeilen und scheitern.
+            CERT=$(sed -n -E 's/^(V[0-9.]+ )?Signer( #[0-9]+)?:? certificate SHA-256 digest: //p' "$RUNNER_TEMP/apksigner.txt" \
+              | sort -u | tr a-f A-F | sed 's/../&:/g; s/:$//')
             if [ "$CERT" != "$EXPECTED_CERT" ]; then
               echo "::error::Falsches Signatur-Zertifikat in $f: $CERT"
               exit 1
