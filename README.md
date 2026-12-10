@@ -95,6 +95,26 @@ vom Auto.
 
 </details>
 
+<details>
+<summary><b>Fahrtenbuch: Warum hat eine Fahrt nur wenige oder gar keine Wegpunkte?</b></summary>
+
+Den Streckenverlauf bildet die App aus den Standorten, die das Auto an Opel meldet. Merkt sie bei einem Abruf im
+Hintergrund, dass gefahren wird, fragt sie etwa alle 2 Minuten nach, bis das Auto steht. Dafür muss in den
+Einstellungen die Hintergrund-Aufzeichnung an sein.
+
+Ist das Display aus, schickt Android das Handy nach einer Weile in den Energiesparmodus (Doze), unter Umständen
+auch während der Fahrt. Dann lässt es Apps nur noch selten im Hintergrund laufen, anfangs etwa einmal pro Stunde.
+Eine Fahrt bekommt so nur einen oder gar keinen Wegpunkt.
+
+Abhilfe: In den Android-Einstellungen unter „Apps → BlitzLink → Akkunutzung der App“ die Option „Nicht
+eingeschränkt“ wählen (je nach Hersteller etwas anders benannt). Dann darf die App auch im Energiesparmodus
+abrufen: Die Fahrt fällt beim nächsten regelmäßigen Abruf auf (alle 15 Minuten), danach kommt etwa alle 2 Minuten
+ein Wegpunkt. Das hilft auch den übrigen Abrufen im Hintergrund, etwa für das Ladelimit und das Wecken beim Laden.
+
+Dichter als das Auto seinen Standort an Opel meldet, wird der Verlauf nicht.
+
+</details>
+
 ## Login
 
 1. App starten → **Land** des MyOpel-Kontos wählen (Standard: Deutschland). Das Land bestimmt
