@@ -231,7 +231,8 @@ private fun TripItem(t: Trip, b: BatteryUse?, vm: AppViewModel, onClick: () -> U
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                "${vm.placeName(t.startPos) ?: place(t.startAddress, t.startPos)}  →  ${vm.placeName(t.endPos) ?: place(t.endAddress, t.endPos)}",
+                "${vm.placeName(t.startPos) ?: place(t.startAddress, t.startPos)}  →  " +
+                    if (t.done) vm.placeName(t.endPos) ?: place(t.endAddress, t.endPos) else UNDERWAY,
                 style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis,
             )
@@ -297,6 +298,9 @@ private fun TripItem(t: Trip, b: BatteryUse?, vm: AppViewModel, onClick: () -> U
 private fun place(addr: String?, p: LatLon?) =
     addr ?: p?.let { String.format(Locale.US, "%.4f, %.4f", it.lat, it.lon) } ?: "unbekannt"
 
+/** Ziel einer laufenden Fahrt – Opel meldet als Ende nur den Standort beim letzten Abruf. */
+private const val UNDERWAY = "unterwegs"
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TripSheet(t: Trip, b: BatteryUse?, capacityKwh: Double, vm: AppViewModel, onDismiss: () -> Unit, onSave: (TripCategory, String) -> Unit) {
@@ -336,7 +340,7 @@ private fun TripSheet(t: Trip, b: BatteryUse?, capacityKwh: Double, vm: AppViewM
                 InfoRow("km-Stand Start", t.startMileage.km())
                 InfoRow("km-Stand Ende", t.endMileage.km())
                 InfoRow("Start", listOfNotNull(vm.placeName(t.startPos), place(t.startAddress, t.startPos)).joinToString(" – "))
-                InfoRow("Ziel", listOfNotNull(vm.placeName(t.endPos), place(t.endAddress, t.endPos)).joinToString(" – "))
+                InfoRow("Ziel", if (t.done) listOfNotNull(vm.placeName(t.endPos), place(t.endAddress, t.endPos)).joinToString(" – ") else UNDERWAY)
                 InfoRow("Quelle", t.source.label)
                 if (t.isMerged) InfoRow("Zusammengeführt", "aus ${t.partKeys.size} Fahrten")
                 vm.tripCost(t)?.let { InfoRow("Energiekosten (geschätzt)", it.money()) }

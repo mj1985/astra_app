@@ -59,7 +59,8 @@ class TripWidget : BaseWidget() {
             )
             v.setTextViewText(
                 R.id.w_trip_route,
-                "${where(t.startAddress, t.startPos, places)}${if (compact) " → " else "  →  "}${where(t.endAddress, t.endPos, places)}",
+                "${where(t.startAddress, t.startPos, places)}${if (compact) " → " else "  →  "}" +
+                    if (t.done) where(t.endAddress, t.endPos, places) else "unterwegs",
             )
 
             val dist = t.distanceKm ?: if (t.startMileage != null && t.endMileage != null) t.endMileage - t.startMileage else null

@@ -295,4 +295,79 @@ class TripStoreTest {
             assertEquals(2.0, t.fuelLiters!!, 1e-9)   // 4 % von 50 l
         }
     }
+
+    // ------------------------------------------------------------------ Laufende Fahrten und Adressen
+
+    /** Standort an der Strecke (Nutzerbericht: B106 bei Zickhusen). */
+    private val passingBy = LatLon(53.7139, 11.4325)
+
+    @Test
+    fun runningTrip_endAddressIsDroppedWhenOpelDeliversTheRealEnd() {
+        // Abruf während der Fahrt: Opel liefert die laufende Fahrt mit dem aktuellen Standort als Ende
+        store.merge(listOf(api("u1", "2026-12-10T06:15:12Z", "2026-12-10T07:00:00Z", 60.0, 100.0, to = passingBy).put("done", false)))
+        val running = store.loadSingles().single()
+        assertFalse(running.done)
+        assertFalse(running.needsEndAddress)   // Ziel steht noch nicht fest
+        assertTrue(running.needsStartAddress)
+        store.update("u1", endAddress = "B106, 19069 Zickhusen")   // so hatte es die App bisher gespeichert
+
+        store.merge(listOf(api("u1", "2026-12-10T06:15:12Z", "2026-12-10T07:29:19Z", 80.3, 100.0, to = work).put("done", true)))
+        val done = store.loadSingles().single()
+        assertTrue(done.done)
+        assertEquals(work, done.endPos)
+        assertNull(done.endAddress)
+        assertTrue(done.needsEndAddress)
+
+        store.update("u1", endAddress = "Seelandstraße 14, 23569 Lübeck")
+        val fixed = store.load().single()
+        assertEquals("Seelandstraße 14, 23569 Lübeck", fixed.endAddress)
+        assertFalse(fixed.needsEndAddress)
+    }
+
+    @Test
+    fun oldEndAddressWithoutPosition_isCheckedAgain_myOpelAddressIsTrusted() {
+        // Eintrag einer älteren Version: Adresse ohne Vermerk, für welche Position sie gilt
+        val old = JSONObject().put("key", "l1").put("category", TripCategory.UNSET.name)
+            .put("raw", api("l1", "2026-12-01T07:00:00Z", "2026-12-01T07:10:00Z", 4.6, 100.0))
+            .put("endAddress", "B106, 19069 Zickhusen")
+        store.restore(JSONArray().put(old))
+        val t = store.loadSingles().single()
+        assertEquals("B106, 19069 Zickhusen", t.endAddress)   // bleibt sichtbar, bis sie neu ermittelt ist
+        assertTrue(t.endAddressUnchecked)
+        assertTrue(t.needsEndAddress)
+
+        store.update("l1", endAddress = "Seelandstraße 14, 23569 Lübeck")
+        assertFalse(store.loadSingles().single().needsEndAddress)
+
+        store.importMyop(myopFile("VIN1", myopTrip("2026-12-02T07:00:00.001Z", "2026-12-02T07:12:00.001Z", 4.6, 104.6)), "VIN1")
+        val imported = store.loadSingles().first { it.key != "l1" }
+        assertEquals("Seelandstraße 14, 23569 Lübeck", imported.endAddress)
+        assertFalse(imported.needsEndAddress)
+    }
+
+    @Test
+    fun restore_keepsPositionOfAddress() {
+        val other = TripStore(tmp.newFile("other.json").also { it.delete() }, tmp.newFolder("e4"))
+        other.merge(listOf(api("a1", "2026-12-01T07:00:00Z", "2026-12-01T07:10:00Z", 4.6, 100.0)))
+        other.update("a1", endAddress = "Seelandstraße 14, 23569 Lübeck")
+        store.merge(listOf(api("a1", "2026-12-01T07:00:00Z", "2026-12-01T07:10:00Z", 4.6, 100.0)))
+
+        store.restore(other.rawEntries())
+        val t = store.loadSingles().single()
+        assertEquals("Seelandstraße 14, 23569 Lübeck", t.endAddress)
+        assertFalse(t.needsEndAddress)
+    }
+
+    @Test
+    fun applyRules_waitsUntilTheTripHasEnded() {
+        val places = listOf(Place("h", "Zuhause", home.lat, home.lon), Place("w", "Arbeit", work.lat, work.lon))
+        val rules = listOf(CategoryRule("x", "h", "w", TripCategory.COMMUTE, bothWays = true))
+        // Laufende Fahrt, die gerade an der Arbeit vorbeiführt – Ziel ist aber der Supermarkt
+        store.merge(listOf(api("r1", "2026-12-10T07:00:00Z", "2026-12-10T07:10:00Z", 4.6, 100.0, to = work).put("done", false)))
+        assertEquals(0, store.applyRules { PlaceBook.categoryFor(it, places, rules) })
+
+        store.merge(listOf(api("r1", "2026-12-10T07:00:00Z", "2026-12-10T07:20:00Z", 9.0, 100.0, to = shop).put("done", true)))
+        assertEquals(0, store.applyRules { PlaceBook.categoryFor(it, places, rules) })
+        assertEquals(TripCategory.UNSET, store.load().single().category)
+    }
 }

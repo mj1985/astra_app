@@ -63,11 +63,24 @@ data class Trip(
     val fuelRejected: Boolean = false,
     /** [fuelLiters] ist aus der Abnahme des Tankstands geschätzt. */
     val fuelEstimated: Boolean = false,
+    /**
+     * Fahrt ist beendet. Opel liefert auch laufende Fahrten (`done: false`) – deren Ende ist nur der Standort
+     * beim letzten Abruf, z. B. irgendwo an der Strecke.
+     */
+    val done: Boolean = true,
+    /** [endAddress] ist gespeichert, aber nicht als passend zu [endPos] vermerkt (älterer Eintrag) – wird neu ermittelt. */
+    val endAddressUnchecked: Boolean = false,
 ) {
     val duration: Duration?
         get() = if (startedAt != null && stoppedAt != null) Duration.between(startedAt, stoppedAt) else null
 
     val isMerged: Boolean get() = partKeys.size > 1
+
+    /** Startadresse fehlt, lässt sich aber aus den Koordinaten ermitteln ([TripGeocoder]). */
+    val needsStartAddress: Boolean get() = startAddress == null && startPos != null
+
+    /** Zieladresse fehlt oder ist ungeprüft – aber erst nach Fahrtende, vorher steht das Ziel noch nicht fest. */
+    val needsEndAddress: Boolean get() = done && endPos != null && (endAddress == null || endAddressUnchecked)
 
     /** Abnahme des Tankstands in Prozentpunkten laut API (nie negativ); null ohne beide Werte. */
     val fuelLevelDrop: Double?
@@ -139,6 +152,8 @@ data class Trip(
                 fuelEstimated = parts.any { it.fuelEstimated },
                 startAddress = first.startAddress,
                 endAddress = last.endAddress,
+                done = parts.all { it.done },
+                endAddressUnchecked = last.endAddressUnchecked,
                 source = when {
                     TripSource.BOTH in sources || (TripSource.API in sources && TripSource.MYOPEL in sources) -> TripSource.BOTH
                     TripSource.MYOPEL in sources -> TripSource.MYOPEL
@@ -188,6 +203,9 @@ data class Trip(
                 m != null -> TripSource.MYOPEL
                 else -> TripSource.API
             }
+            val startPos = pos(raw, "startPosition", "start") ?: myopPos(ms)
+            val endPos = pos(raw, "stopPosition", "endPosition", "stop", "end") ?: myopPos(me)
+            val storedEnd = entry.optString("endAddress")
 
             return Trip(
                 key = entry.optString("key").ifBlank { keyOf(raw) },
@@ -198,8 +216,8 @@ data class Trip(
                 distanceKm = distance,
                 startMileage = startMileage,
                 endMileage = endMileage,
-                startPos = pos(raw, "startPosition", "start") ?: myopPos(ms),
-                endPos = pos(raw, "stopPosition", "endPosition", "stop", "end") ?: myopPos(me),
+                startPos = startPos,
+                endPos = endPos,
                 fuelLiters = fuel,
                 electricKwh = elC.num("consumption"),
                 avgFuel = avgFuel,
@@ -207,8 +225,8 @@ data class Trip(
                 socEnd = m.num("otherEnergyLevel"),
                 category = runCatching { TripCategory.valueOf(entry.optString("category")) }.getOrDefault(TripCategory.UNSET),
                 note = entry.optString("note"),
-                startAddress = entry.optString("startAddress").ifBlank { null } ?: myopAddress(ms),
-                endAddress = entry.optString("endAddress").ifBlank { null } ?: myopAddress(me),
+                startAddress = storedAddress(entry, "startAddress", startPos) ?: myopAddress(ms),
+                endAddress = storedAddress(entry, "endAddress", endPos) ?: myopAddress(me),
                 source = source,
                 raw = raw,
                 myop = m,
@@ -219,7 +237,28 @@ data class Trip(
                 fuelLevelEnd = m.num("fuelLevel"),
                 apiFuelLevelStart = raw.arr("startEnergies").objects().firstWith("type", "Fuel").num("level"),
                 apiFuelLevelEnd = raw.arr("endEnergies").objects().firstWith("type", "Fuel").num("level"),
+                done = raw.optBoolean("done", true),
+                // Ohne Vermerk kann die Adresse vom vorläufigen Ende einer laufenden Fahrt stammen; myOpel-Adressen gelten
+                endAddressUnchecked = storedEnd.isNotBlank() && !entry.has("endAddress$AT") && storedEnd != myopAddress(me),
             )
+        }
+
+        /** Endung des Felds, in dem steht, für welche Position eine gespeicherte Adresse ermittelt wurde. */
+        internal const val AT = "At"
+
+        /** So weit darf sich eine Position verschieben, ohne dass ihre gespeicherte Adresse ungültig wird. */
+        private const val ADDRESS_MOVE_M = 50.0
+
+        /**
+         * Gespeicherte Adresse – nur, solange die Position noch die ist, für die sie ermittelt wurde. Opel liefert
+         * laufende Fahrten mit dem aktuellen Standort als Ende und später dieselbe Fahrt mit dem richtigen Ziel.
+         * Einträge ohne Vermerk (myOpel-Import, ältere Einträge) gelten.
+         */
+        private fun storedAddress(entry: JSONObject, field: String, pos: LatLon?): String? {
+            val address = entry.optString(field).ifBlank { return null }
+            val at = entry.optJSONArray(field + AT) ?: return address
+            if (pos == null || at.length() < 2) return address
+            return address.takeIf { PlaceBook.distanceM(LatLon(at.optDouble(0), at.optDouble(1)), pos) <= ADDRESS_MOVE_M }
         }
 
         /** Höchstens so weit (km) darf der Start vom Ende der Vorgängerfahrt abweichen – wie in der myOpel-App. */
@@ -306,7 +345,8 @@ data class ImportResult(val read: Int, val matched: Int, val added: Int, val ski
  * Lokales Fahrtenbuch. Fahrten werden aus der API (und optional aus myOpel-Exporten) übernommen
  * und bleiben dauerhaft auf dem Gerät gespeichert, zusammen mit Kategorie, Notiz und Adressen.
  *
- * Aufbau eines Eintrags: `{key, raw?, myop?, category, auto?, note, startAddress, endAddress, absorbed?[]}`.
+ * Aufbau eines Eintrags: `{key, raw?, myop?, category, auto?, note, startAddress, startAddressAt?, endAddress, endAddressAt?, absorbed?[]}`.
+ * `…At` ist die Position `[lat, lon]`, für die die Adresse ermittelt wurde.
  * `absorbed` enthält Einzelfahrten, die mit diesem Eintrag zusammengeführt wurden („Teilfahrten“);
  * jede Teilfahrt hat dieselbe Struktur (ohne Kategorie/Notiz).
  *
@@ -477,7 +517,8 @@ class TripStore(
 
     /**
      * Ändert eine Fahrt. Kategorie/Notiz gelten für den (ggf. zusammengeführten) Eintrag,
-     * Adressen für die jeweilige Einzelfahrt.
+     * Adressen für die jeweilige Einzelfahrt. Zu jeder Adresse wird vermerkt, für welche Position sie gilt –
+     * verschiebt Opel die Position später, wird sie neu ermittelt.
      */
     @Synchronized
     fun update(key: String, category: TripCategory? = null, note: String? = null, startAddress: String? = null, endAddress: String? = null) {
@@ -485,9 +526,17 @@ class TripStore(
         val leaf = leaves(entries).firstOrNull { it.json.optString("key") == key } ?: return
         category?.let { leaf.top.put("category", it.name).remove("auto") }
         note?.let { leaf.top.put("note", it) }
-        startAddress?.let { leaf.json.put("startAddress", it) }
-        endAddress?.let { leaf.json.put("endAddress", it) }
+        if (startAddress != null || endAddress != null) {
+            val t = Trip.parseSingle(leaf.json)
+            startAddress?.let { putAddress(leaf.json, "startAddress", it, t.startPos) }
+            endAddress?.let { putAddress(leaf.json, "endAddress", it, t.endPos) }
+        }
         write(entries)
+    }
+
+    private fun putAddress(json: JSONObject, field: String, address: String, at: LatLon?) {
+        json.put(field, address)
+        if (at == null) json.remove(field + Trip.AT) else json.put(field + Trip.AT, JSONArray().put(at.lat).put(at.lon))
     }
 
     /**
@@ -550,7 +599,8 @@ class TripStore(
         var changed = 0
         for (e in entries.values) {
             val t = Trip.parse(e, fix)
-            if (t.category != TripCategory.UNSET) continue
+            // Laufende Fahrt: Das Ziel steht noch nicht fest, eine Zuordnung danach bliebe für immer stehen
+            if (t.category != TripCategory.UNSET || !t.done) continue
             val c = categoryFor(t) ?: continue
             e.put("category", c.name).put("auto", true)
             changed++
@@ -587,7 +637,11 @@ class TripStore(
             for (l in local) {
                 val src = (listOf(b) + b.arr("absorbed").objects()).first { it.optString("key") == l.json.optString("key") }
                 for (f in listOf("startAddress", "endAddress")) {
-                    if (l.json.optString(f).isBlank() && src.optString(f).isNotBlank()) l.json.put(f, src.optString(f))
+                    if (l.json.optString(f).isBlank() && src.optString(f).isNotBlank()) {
+                        l.json.put(f, src.optString(f))
+                        // Vermerk mitnehmen, für welche Position die Adresse gilt (fehlt er, wird sie neu geprüft)
+                        src.optJSONArray(f + Trip.AT)?.let { l.json.put(f + Trip.AT, it) } ?: l.json.remove(f + Trip.AT)
+                    }
                 }
                 if (!l.json.has("myop") && src.has("myop")) l.json.put("myop", src.getJSONObject("myop"))
             }
