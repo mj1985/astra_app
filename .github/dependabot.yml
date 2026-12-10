@@ -1,0 +1,25 @@
+# Prüft einmal im Monat auf neue Versionen der Abhängigkeiten und öffnet dafür Pull Requests.
+# Kleinere Updates kommen gesammelt in einem PR, große Versionssprünge (z. B. AGP 10) einzeln.
+# Die CI testet jeden PR automatisch.
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      gradle:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: "Gradle"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: "Actions"
