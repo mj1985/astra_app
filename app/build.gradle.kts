@@ -103,7 +103,7 @@ dependencies {
     implementation("org.osmdroid:osmdroid-android:6.1.20")
     // Uhr-App (Wear OS): Status an die Uhr, Befehle von der Uhr
     implementation(project(":wear-shared"))
-    implementation("com.google.android.gms:play-services-wearable:19.0.0")
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
 
     testImplementation("junit:junit:4.13.2")
     // Echte org.json-Implementierung für Unit-Tests (Android-Stub liefert nur Defaultwerte)
