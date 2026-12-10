@@ -1,5 +1,11 @@
 # BlitzLink ⚡
 
+[![Neueste Version](https://img.shields.io/github/v/release/mj1985/astra_app?label=Version)](https://github.com/mj1985/astra_app/releases/latest)
+[![CI](https://github.com/mj1985/astra_app/actions/workflows/ci.yml/badge.svg)](https://github.com/mj1985/astra_app/actions/workflows/ci.yml)
+[![Lizenz: GPL-3.0](https://img.shields.io/github/license/mj1985/astra_app?label=Lizenz)](LICENSE)
+[![Android 8.0 oder neuer](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](#bauen--installieren)
+[![Wear OS 3 oder neuer](https://img.shields.io/badge/Wear%20OS-3%2B-4285F4?logo=wearos&logoColor=white)](#wear-os)
+
 Android-App (Kotlin, Jetpack Compose) für Opel-Fahrzeuge über die Stellantis Connected-Car-API v4 –
 dieselbe Schnittstelle, die auch die MyOpel-App nutzt. Entwickelt mit dem Astra Plug-in-Hybrid (2022),
 nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
