@@ -1,0 +1,54 @@
+name: Idee vorschlagen
+description: Eine neue Funktion oder eine Verbesserung vorschlagen.
+title: "[Idee] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        BlitzLink kann nur nutzen, was die Stellantis-API liefert. Funktionen, die es auch in der
+        MyOpel-App nicht gibt, sind deshalb oft nicht umsetzbar. Vorschläge sind trotzdem willkommen.
+
+  - type: textarea
+    id: anliegen
+    attributes:
+      label: Was möchtest du tun können?
+      description: Beschreibe die Situation, in der dir etwas fehlt.
+      placeholder: Wenn ich …, möchte ich …, damit …
+    validations:
+      required: true
+
+  - type: textarea
+    id: vorschlag
+    attributes:
+      label: Wie könnte es aussehen?
+      description: Optional. Skizzen oder Screenshots aus anderen Apps helfen.
+    validations:
+      required: false
+
+  - type: dropdown
+    id: bereich
+    attributes:
+      label: Bereich
+      options:
+        - Übersicht / Fahrzeugstatus
+        - Fernsteuerung
+        - Laden
+        - Fahrtenbuch
+        - Kosten & Statistik
+        - Karte
+        - Widgets
+        - Uhr (Wear OS)
+        - Benachrichtigungen
+        - Neuer Bereich
+    validations:
+      required: false
+
+  - type: input
+    id: fahrzeug
+    attributes:
+      label: Fahrzeug und Antrieb
+      description: Optional, aber hilfreich, wenn es nur bei bestimmten Fahrzeugen geht.
+      placeholder: z. B. Corsa-e, 2021
+    validations:
+      required: false

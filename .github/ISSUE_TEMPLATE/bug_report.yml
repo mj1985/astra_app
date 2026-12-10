@@ -1,0 +1,143 @@
+name: Fehler melden
+description: Etwas funktioniert nicht oder zeigt falsche Werte an.
+title: "[Fehler] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Danke, dass du dir die Zeit nimmst!
+        Viele bekannte Probleme sind in den [FAQ](https://github.com/mj1985/astra_app#faq) und unter
+        [Grenzen](https://github.com/mj1985/astra_app#grenzen) erklärt, zum Beispiel die Sperre der
+        Fernsteuerung (`NOK:MAXNBTOOLS`) oder ein veralteter Akkustand.
+
+  - type: textarea
+    id: beschreibung
+    attributes:
+      label: Was ist passiert?
+      description: Beschreibe den Fehler. Fehlermeldungen bitte wörtlich übernehmen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: schritte
+    attributes:
+      label: Wie lässt sich der Fehler nachstellen?
+      placeholder: |
+        1. „Steuern“ öffnen
+        2. Auf „Klima starten“ tippen
+        3. …
+    validations:
+      required: false
+
+  - type: textarea
+    id: erwartet
+    attributes:
+      label: Was hättest du erwartet?
+    validations:
+      required: false
+
+  - type: dropdown
+    id: bereich
+    attributes:
+      label: Bereich
+      options:
+        - Anmeldung
+        - Übersicht / Fahrzeugstatus
+        - Fernsteuerung
+        - Laden (Ladelimit, Wecken beim Laden)
+        - Fahrtenbuch
+        - Kosten & Statistik
+        - Karte
+        - Widgets
+        - Uhr (Wear OS)
+        - Benachrichtigungen
+        - Datensicherung
+        - Sonstiges
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: App-Version
+      description: Steht in den Android-Einstellungen unter „Apps → BlitzLink“ ganz unten.
+      placeholder: z. B. 1.4
+    validations:
+      required: true
+
+  - type: dropdown
+    id: variante
+    attributes:
+      label: Variante
+      options:
+        - Release (aus den GitHub-Releases)
+        - Debug (selbst gebaut)
+    validations:
+      required: true
+
+  - type: input
+    id: fahrzeug
+    attributes:
+      label: Fahrzeug
+      description: Modell und Baujahr
+      placeholder: z. B. Astra L Sports Tourer, 2023
+    validations:
+      required: true
+
+  - type: dropdown
+    id: antrieb
+    attributes:
+      label: Antrieb
+      options:
+        - Elektro
+        - Plug-in-Hybrid
+        - Verbrenner / Mild-Hybrid
+    validations:
+      required: true
+
+  - type: input
+    id: land
+    attributes:
+      label: Land des MyOpel-Kontos
+      placeholder: z. B. Deutschland
+    validations:
+      required: false
+
+  - type: input
+    id: geraet
+    attributes:
+      label: Handy, Android-Version und ggf. Uhr
+      placeholder: z. B. Pixel 8, Android 16, Pixel Watch 3
+    validations:
+      required: false
+
+  - type: textarea
+    id: rohdaten
+    attributes:
+      label: Rohdaten (optional)
+      description: |
+        Bei falschen oder fehlenden Werten hilft ein Auszug aus „API-Rohdaten“ (Taste „Kopieren“) oder
+        „Rohdaten anzeigen“ bei einer Fahrt.
+        **Bitte vorher Fahrgestellnummer (VIN), Kennzeichen und Koordinaten entfernen oder unkenntlich machen.**
+      render: json
+    validations:
+      required: false
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots (optional)
+      description: Bilder einfach hier hineinziehen. Auch hier auf persönliche Daten achten.
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: pruefung
+    attributes:
+      label: Vor dem Absenden
+      options:
+        - label: Ich habe die FAQ gelesen und dort keine Lösung gefunden.
+          required: true
+        - label: Meine Angaben enthalten keine VIN, keinen Standort, keine Zugangsdaten und keine Tokens.
+          required: true

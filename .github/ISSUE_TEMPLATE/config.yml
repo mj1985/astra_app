@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: FAQ
+    url: https://github.com/mj1985/astra_app#faq
+    about: Antworten auf häufige Fragen, z. B. zur Sperre der Fernsteuerung oder zum Akkustand beim Laden.
