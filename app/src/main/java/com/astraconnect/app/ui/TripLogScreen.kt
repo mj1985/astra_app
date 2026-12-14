@@ -17,22 +17,37 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -42,7 +57,9 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,9 +67,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,8 +83,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import com.astraconnect.app.data.BatteryUse
 import com.astraconnect.app.data.LatLon
+import com.astraconnect.app.data.Place
 import com.astraconnect.app.data.Trip
 import com.astraconnect.app.data.TripCategory
+import com.astraconnect.app.data.TripFilter
+import com.astraconnect.app.data.TripPeriod
 import com.astraconnect.app.data.TripSource
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -70,7 +95,12 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.LocalGasStation
 import com.astraconnect.app.ui.theme.Ok
 import com.astraconnect.app.ui.theme.Warn
+import java.time.Instant
+import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -78,22 +108,29 @@ import java.util.Locale
 fun TripLogScreen(vm: AppViewModel) {
     val ui = vm.ui
     val ctx = LocalContext.current
-    val years = remember(ui.trips) {
-        ui.trips.mapNotNull { it.startedAt?.atZone(ZoneId.systemDefault())?.year }.distinct().sortedDescending()
+    // Jahre und Monate mit Fahrten – für die Auswahl des Zeitraums
+    val months = remember(ui.trips) {
+        ui.trips.mapNotNullTo(mutableSetOf()) { t -> t.startedAt?.atZone(ZoneId.systemDefault())?.let(YearMonth::from) }
     }
-    var year by rememberSaveable { mutableStateOf<Int?>(null) }
-    var filter by rememberSaveable { mutableStateOf<TripCategory?>(null) }
+    val years = remember(months) { months.map { it.year }.distinct().sortedDescending() }
+    var filter by rememberSaveable { mutableStateOf(TripFilter()) }
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var focusSearch by remember { mutableStateOf(false) }
+    var periodSheet by remember { mutableStateOf(false) }
+    var rangeDialog by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Trip?>(null) }
+
+    // Gelöschter Ort: Filter aufheben, sonst bliebe „zurücksetzen“ sichtbar, ohne dass etwas gefiltert wird
+    LaunchedEffect(ui.places) {
+        if (filter.placeId != null && filter.place(ui.places) == null) filter = filter.copy(placeId = null)
+    }
 
     // myOpel-Exporte haben die Endung .myop oder gar keine – daher alle Dateitypen zulassen.
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         uri?.let(vm::importMyop)
     }
 
-    val shown = ui.trips.filter { t ->
-        (year == null || t.startedAt?.atZone(ZoneId.systemDefault())?.year == year) &&
-            (filter == null || t.category == filter)
-    }
+    val shown = remember(ui.trips, ui.places, filter) { filter.apply(ui.trips, ui.places) }
 
     LazyColumn(
         Modifier.fillMaxSize(),
@@ -128,16 +165,33 @@ fun TripLogScreen(vm: AppViewModel) {
         }
 
         item {
+            val searchShown = searchOpen || filter.query.isNotEmpty()
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = year == null, onClick = { year = null }, label = { Text("Alle Jahre") })
-                    years.forEach { y -> FilterChip(selected = year == y, onClick = { year = y }, label = { Text("$y") }) }
-                }
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("Alle") })
-                    TripCategory.entries.forEach { c ->
-                        FilterChip(selected = filter == c, onClick = { filter = if (filter == c) null else c }, label = { Text(c.label) })
-                    }
+                FilterBar(
+                    filter = filter,
+                    places = ui.places,
+                    searchShown = searchShown,
+                    onChange = { filter = it },
+                    onPeriod = { periodSheet = true },
+                    onSearch = {
+                        if (searchShown) {
+                            searchOpen = false
+                            filter = filter.copy(query = "")
+                        } else {
+                            searchOpen = true
+                            focusSearch = true
+                        }
+                    },
+                    onReset = { filter = TripFilter(); searchOpen = false },
+                )
+                if (searchShown) {
+                    SearchField(
+                        query = filter.query,
+                        requestFocus = focusSearch,
+                        onFocused = { focusSearch = false },
+                        onChange = { filter = filter.copy(query = it) },
+                        onClose = { searchOpen = false; filter = filter.copy(query = "") },
+                    )
                 }
             }
         }
@@ -179,7 +233,7 @@ fun TripLogScreen(vm: AppViewModel) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     TripCategory.entries.forEach { c ->
                         val km = shown.filter { it.category == c }.sumOf { it.distanceKm ?: 0.0 }
-                        if (km > 0) AssistChip(onClick = { filter = c }, label = { Text("${c.label}: ${km.km()}") })
+                        if (km > 0) AssistChip(onClick = { filter = filter.copy(category = c) }, label = { Text("${c.label}: ${km.km()}") })
                     }
                 }
             }
@@ -187,12 +241,16 @@ fun TripLogScreen(vm: AppViewModel) {
 
         if (shown.isEmpty()) {
             item {
-                Text(
-                    if (ui.trips.isEmpty()) "Noch keine Fahrten gespeichert. Tippe auf „Fahrten abrufen“, um die Fahrten aus My Trip Report zu laden."
-                    else "Keine Fahrten für diesen Filter.",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(vertical = 24.dp),
-                )
+                Column(Modifier.padding(vertical = 24.dp)) {
+                    Text(
+                        if (ui.trips.isEmpty()) "Noch keine Fahrten gespeichert. Tippe auf „Fahrten abrufen“, um die Fahrten aus My Trip Report zu laden."
+                        else "Keine Fahrten für diesen Filter.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (ui.trips.isNotEmpty() && filter.isActive) {
+                        TextButton(onClick = { filter = TripFilter(); searchOpen = false }) { Text("Filter zurücksetzen") }
+                    }
+                }
             }
         }
 
@@ -210,7 +268,242 @@ fun TripLogScreen(vm: AppViewModel) {
     editing?.let { t ->
         TripSheet(t, ui.battery[t.key], ui.capacityKwh, vm, onDismiss = { editing = null }, onSave = { c, n -> vm.updateTrip(t.key, c, n); editing = null })
     }
+
+    if (periodSheet) {
+        PeriodSheet(
+            period = filter.period,
+            years = years,
+            months = months,
+            onSelect = { filter = filter.copy(period = it) },
+            onCustom = { periodSheet = false; rangeDialog = true },
+            onDismiss = { periodSheet = false },
+        )
+    }
+
+    if (rangeDialog) {
+        RangeDialog(
+            initial = filter.period as? TripPeriod.Range,
+            onDismiss = { rangeDialog = false },
+            onConfirm = { filter = filter.copy(period = it); rangeDialog = false },
+        )
+    }
 }
+
+// ---------------------------------------------------------------------------------- Filter
+
+private val periodMonth = DateTimeFormatter.ofPattern("MMM", Locale.GERMANY)
+private val periodMonthYear = DateTimeFormatter.ofPattern("MMM yyyy", Locale.GERMANY)
+private val periodDay = DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMANY)
+private val periodDate = DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMANY)
+
+/** Beschriftung des Zeitraum-Chips. */
+private fun TripPeriod.label(): String = when (this) {
+    is TripPeriod.All -> "Zeitraum"
+    is TripPeriod.Year -> "$year"
+    is TripPeriod.Month -> periodMonthYear.format(month)
+    is TripPeriod.Range -> when {
+        from == to -> periodDate.format(from)
+        from.year == to.year -> periodDay.format(from) + "–" + periodDate.format(to)
+        else -> periodDate.format(from) + "–" + periodDate.format(to)
+    }
+}
+
+/**
+ * Filterleiste: Zeitraum, Kategorie und Ort als Chips; Suche und Zurücksetzen fest am rechten Rand.
+ * Werden die Chips zu breit (lange Kategorie oder Ortsnamen, große Schrift), lassen sie sich seitlich
+ * wischen – die Leiste bricht nie um.
+ */
+@Composable
+private fun FilterBar(
+    filter: TripFilter,
+    places: List<Place>,
+    searchShown: Boolean,
+    onChange: (TripFilter) -> Unit,
+    onPeriod: () -> Unit,
+    onSearch: () -> Unit,
+    onReset: () -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = filter.period !is TripPeriod.All,
+                onClick = onPeriod,
+                label = { Text(filter.period.label(), maxLines = 1) },
+                trailingIcon = { DropIcon() },
+            )
+            MenuChip(filter.category?.label ?: "Kategorie", filter.category != null) { close ->
+                MenuOption("Alle Kategorien", filter.category == null) { onChange(filter.copy(category = null)); close() }
+                TripCategory.entries.forEach { c ->
+                    MenuOption(c.label, filter.category == c) { onChange(filter.copy(category = c)); close() }
+                }
+            }
+            if (places.isNotEmpty()) {
+                val place = filter.place(places)
+                MenuChip(place?.name ?: "Ort", place != null) { close ->
+                    MenuOption("Alle Orte", place == null) { onChange(filter.copy(placeId = null)); close() }
+                    places.sortedBy { it.name.lowercase() }.forEach { p ->
+                        MenuOption(p.name, place?.id == p.id) { onChange(filter.copy(placeId = p.id)); close() }
+                    }
+                }
+            }
+        }
+        IconToggleButton(checked = searchShown, onCheckedChange = { onSearch() }) {
+            Icon(Icons.Filled.Search, "Suche")
+        }
+        if (filter.isActive) {
+            IconButton(onClick = onReset) { Icon(Icons.Filled.Close, "Filter zurücksetzen") }
+        }
+    }
+}
+
+@Composable
+private fun DropIcon() = Icon(Icons.Filled.ArrowDropDown, null, Modifier.size(FilterChipDefaults.IconSize))
+
+/** Filter-Chip, der beim Antippen ein Menü öffnet. */
+@Composable
+private fun MenuChip(label: String, selected: Boolean, items: @Composable (close: () -> Unit) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        FilterChip(
+            selected = selected,
+            onClick = { open = true },
+            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp)) },
+            trailingIcon = { DropIcon() },
+        )
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) { items { open = false } }
+    }
+}
+
+@Composable
+private fun MenuOption(text: String, selected: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+    text = { Text(text, fontWeight = if (selected) FontWeight.SemiBold else null) },
+    onClick = onClick,
+    trailingIcon = if (selected) ({ Icon(Icons.Filled.Check, null) }) else null,
+)
+
+@Composable
+private fun SearchField(query: String, requestFocus: Boolean, onFocused: () -> Unit, onChange: (String) -> Unit, onClose: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    OutlinedTextField(
+        value = query,
+        onValueChange = onChange,
+        modifier = Modifier.fillMaxWidth().focusRequester(focus),
+        placeholder = { Text("Notiz, Adresse oder Ort") },
+        leadingIcon = { Icon(Icons.Filled.Search, null) },
+        trailingIcon = { IconButton(onClick = onClose) { Icon(Icons.Filled.Close, "Suche schließen") } },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+    )
+    // Nur direkt nach dem Öffnen – nicht jedes Mal, wenn das Feld wieder ins Bild scrollt
+    LaunchedEffect(requestFocus) {
+        if (requestFocus) {
+            focus.requestFocus()
+            onFocused()
+        }
+    }
+}
+
+/**
+ * Auswahl des Zeitraums: Jahre, darunter die Monate des gewählten Jahres (nur solche mit Fahrten),
+ * dazu ein frei wählbarer Zeitraum. Ein Jahr lässt das Fenster offen, damit man direkt einen Monat wählen kann.
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun PeriodSheet(
+    period: TripPeriod,
+    years: List<Int>,
+    months: Set<YearMonth>,
+    onSelect: (TripPeriod) -> Unit,
+    onCustom: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(
+        initialValue = SheetValue.Hidden,
+        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+    )) {
+        Column(
+            Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Zeitraum", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            val year = when (period) {
+                is TripPeriod.Year -> period.year
+                is TripPeriod.Month -> period.month.year
+                else -> null
+            }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = period is TripPeriod.All, onClick = { onSelect(TripPeriod.All); onDismiss() }, label = { Text("Alle") })
+                years.forEach { y -> FilterChip(selected = year == y, onClick = { onSelect(TripPeriod.Year(y)) }, label = { Text("$y") }) }
+            }
+            if (year != null) {
+                Text("Monat in $year", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = 4) {
+                    (1..12).map { YearMonth.of(year, it) }.forEach { m ->
+                        val selected = period == TripPeriod.Month(m)
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                // Gewählten Monat erneut antippen: zurück zum ganzen Jahr
+                                if (selected) onSelect(TripPeriod.Year(year))
+                                else { onSelect(TripPeriod.Month(m)); onDismiss() }
+                            },
+                            enabled = m in months,
+                            label = { Text(periodMonth.format(m), Modifier.fillMaxWidth(), textAlign = TextAlign.Center) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+            } else if (years.isNotEmpty()) {
+                Text(
+                    "Ein Jahr antippen, um einen Monat zu wählen.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            HorizontalDivider(Modifier.padding(vertical = 4.dp))
+            OutlinedButton(onClick = onCustom) {
+                Icon(Icons.Filled.DateRange, null); Spacer(Modifier.width(6.dp))
+                Text(if (period is TripPeriod.Range) "Zeitraum: ${period.label()}" else "Zeitraum wählen …")
+            }
+        }
+    }
+}
+
+/** Frei gewählter Zeitraum; ein einzelner Tag (ohne Ende) gilt als Zeitraum von einem Tag. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RangeDialog(initial: TripPeriod.Range?, onDismiss: () -> Unit, onConfirm: (TripPeriod) -> Unit) {
+    val state = rememberDateRangePickerState(
+        initialSelectedStartDateMillis = initial?.from?.utcMillis(),
+        initialSelectedEndDateMillis = initial?.to?.utcMillis(),
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    state.selectedStartDateMillis?.utcDate()?.let { from ->
+                        onConfirm(TripPeriod.Range(from, state.selectedEndDateMillis?.utcDate() ?: from))
+                    }
+                },
+                enabled = state.selectedStartDateMillis != null,
+            ) { Text("Übernehmen") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    ) {
+        DateRangePicker(state, Modifier.weight(1f))
+    }
+}
+
+/** Der DatePicker rechnet in UTC-Millisekunden, jeweils Mitternacht des Tages. */
+private fun LocalDate.utcMillis() = atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+private fun Long.utcDate(): LocalDate = Instant.ofEpochMilli(this).atZone(ZoneOffset.UTC).toLocalDate()
 
 @Composable
 private fun TripItem(t: Trip, b: BatteryUse?, vm: AppViewModel, onClick: () -> Unit) {
