@@ -103,9 +103,29 @@ class VehicleSettings(context: Context, val vehicleId: String) {
      * Wann die Fahrten zuletzt vom Server abgerufen wurden – in der App oder vom Hintergrund-Job; null = noch nie.
      * Nicht der Stand des Fahrzeugs ([VehicleStatus.updatedAt]): Fahrten kommen über einen eigenen Abruf.
      */
-    var tripsSyncedAt: Instant?
+    val tripsSyncedAt: Instant?
         get() = prefs.getLong("trips_synced_at", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
-        set(v) = prefs.edit().apply { if (v == null) remove("trips_synced_at") else putLong("trips_synced_at", v.toEpochMilli()) }.apply()
+
+    /** Kilometerstand beim letzten Fahrten-Abruf; null = unbekannt. Auslöser für den Hintergrund-Job ([TripSyncTrigger]). */
+    val tripsSyncedKm: Double?
+        get() = if (prefs.contains("trips_synced_km")) prefs.getFloat("trips_synced_km", 0f).toDouble() else null
+
+    /** Letzter Stand einer Fahrt, die beim letzten Fahrten-Abruf noch lief ([TripSyncTrigger.openTripSeen]); null = keine. */
+    val tripOpenAt: Instant?
+        get() = prefs.getLong("trip_open_at", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+
+    /** Fahrten-Abruf vermerken: Zeitpunkt [at], Kilometerstand [km] vor dem Abruf und [openTripAt]. */
+    fun markTripsSynced(at: Instant, km: Double?, openTripAt: Instant?) {
+        prefs.edit().apply {
+            putLong("trips_synced_at", at.toEpochMilli())
+            if (km == null) remove("trips_synced_km") else putFloat("trips_synced_km", km.toFloat())
+            if (openTripAt == null) remove("trip_open_at") else putLong("trip_open_at", openTripAt.toEpochMilli())
+        }.apply()
+    }
+
+    /** Kilometerstand im zuletzt abgerufenen Status ([cachedStatus]); null = unbekannt. */
+    val cachedMileageKm: Double?
+        get() = cachedStatus?.let { runCatching { VehicleStatus.parse(it).mileageKm }.getOrNull() }
 
     /** Fahrzeug-Einstellungen für die Datensicherung. */
     fun toJson(): JSONObject = JSONObject()

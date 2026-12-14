@@ -17,8 +17,6 @@ object StatusUpdate {
         val status: VehicleStatus,
         /** Ein neuer Standort wurde gespeichert (Karten neu zeichnen). */
         val newPosition: Boolean,
-        /** Letzter Messpunkt vor diesem Abruf – z. B. um zu erkennen, ob seitdem gefahren wurde. */
-        val previous: EnergySnapshot?,
     )
 
     /**
@@ -32,13 +30,11 @@ object StatusUpdate {
         maintenance: JSONObject? = VehicleSettings(ctx, vehicleId).cachedMaintenance,
     ): Result {
         val status = VehicleStatus.parse(json, maintenance)
-        val energy = Stores.energy(ctx, vehicleId)
-        val previous = energy.all().lastOrNull()
-        energy.record(status)
+        Stores.energy(ctx, vehicleId).record(status)
         val newPosition = Stores.track(ctx, vehicleId).record(status)
         VehicleSettings(ctx, vehicleId).cacheStatus(json, maintenance)
         TripFollow.onStatus(ctx, status)
         Notifier.check(ctx, vehicleId, status)
-        return Result(status, newPosition, previous)
+        return Result(status, newPosition)
     }
 }

@@ -17,7 +17,8 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Holt im Hintergrund alle 15 Minuten den Status aller Fahrzeuge des Kontos und speichert den Ladestand
- * als Messpunkt. Hat sich der Kilometerstand eines Fahrzeugs geändert, werden auch dessen neue Fahrten übernommen.
+ * als Messpunkt. Hat sich der Kilometerstand eines Fahrzeugs seit dem letzten Fahrten-Abruf geändert oder lief da
+ * noch eine Fahrt, werden auch dessen neue Fahrten übernommen ([TripSyncTrigger]).
  */
 class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
@@ -52,16 +53,16 @@ class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     private suspend fun poll(ctx: Context, api: StellantisApi, vehicleId: String) {
-        val stored = StatusUpdate.process(ctx, vehicleId, api.status(vehicleId))
-        val status = stored.status
-        val before = stored.previous
+        val status = StatusUpdate.process(ctx, vehicleId, api.status(vehicleId)).status
         ChargeLimit.check(ctx, vehicleId, status)
 
-        val moved = before?.mileage != null && status.mileageKm != null && status.mileageKm > before.mileage + 0.5
-        if (moved) {
+        val settings = VehicleSettings(ctx, vehicleId)
+        val now = Instant.now()
+        if (TripSyncTrigger.shouldFetch(status.mileageKm, settings.tripsSyncedKm, settings.tripOpenAt, now)) {
             val trips = Stores.trips(ctx, vehicleId)
             trips.merge(api.trips(vehicleId, trips.newestStart()?.minusSeconds(3600)))
-            VehicleSettings(ctx, vehicleId).tripsSyncedAt = Instant.now()
+            // Kilometerstand von vor dem Abruf: Was danach gefahren wird, löst den nächsten aus
+            settings.markTripsSynced(now, status.mileageKm, TripSyncTrigger.openTripSeen(trips.load()))
             val book = Stores.places(ctx)
             val places = book.places()
             val rules = book.rules()

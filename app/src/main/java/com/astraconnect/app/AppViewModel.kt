@@ -52,6 +52,7 @@ import com.astraconnect.app.data.Trip
 import com.astraconnect.app.data.TripCategory
 import com.astraconnect.app.data.TripGeocoder
 import com.astraconnect.app.data.TripStore
+import com.astraconnect.app.data.TripSyncTrigger
 import com.astraconnect.app.data.Vehicle
 import com.astraconnect.app.data.VehicleSettings
 import com.astraconnect.app.data.VehicleStatus
@@ -433,7 +434,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui = ui.copy(tripsSyncing = true, tripsInfo = null, tripsFailed = false)
         // Fest an dieses Fahrzeug gebunden – auch wenn während des Abrufs umgeschaltet wird
         val store = Stores.trips(getApplication(), vehicleId)
+        val settings = VehicleSettings(getApplication(), vehicleId)
         try {
+            // Vor dem Abruf lesen: Was danach gefahren wird, soll der Hintergrund-Job noch holen ([TripSyncTrigger])
+            val km = withContext(Dispatchers.IO) { settings.cachedMileageKm }
             val since = if (full) null else store.newestStart()?.minusSeconds(3600)
             val raw = api.trips(vehicleId, since)
             val places = ui.places
@@ -444,7 +448,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             // Auch wenn inzwischen umgeschaltet wurde: Die Fahrten dieses Fahrzeugs sind jetzt abgerufen
             val syncedAt = Instant.now()
-            VehicleSettings(getApplication(), vehicleId).tripsSyncedAt = syncedAt
+            settings.markTripsSynced(syncedAt, km, TripSyncTrigger.openTripSeen(trips))
             if (vid != vehicleId) return@launch
             ui = ui.copy(
                 trips = trips,
