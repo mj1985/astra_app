@@ -65,6 +65,14 @@ class TripFilterTest {
     }
 
     @Test
+    fun period_tripWithUnknownStart_countsByItsEnd() {
+        // Start war ein myOpel-Platzhalter (Jahr 2) und gilt als unbekannt – die Fahrt bleibt in ihrem Monat
+        val t = trip("x", null).copy(stoppedAt = Instant.parse("2024-05-18T13:13:00Z"))
+        assertEquals(listOf("x"), TripFilter(TripPeriod.Month(YearMonth.of(2024, 5))).keys(t))
+        assertEquals(emptyList<String>(), TripFilter(TripPeriod.Year(2)).keys(t))
+    }
+
+    @Test
     fun month_onlyThatMonth() {
         val f = TripFilter(TripPeriod.Month(YearMonth.of(2026, 11)))
         assertTrue(f.isActive)

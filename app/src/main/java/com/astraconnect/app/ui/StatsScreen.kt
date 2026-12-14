@@ -57,7 +57,7 @@ fun StatsScreen(vm: AppViewModel) {
     var range by rememberSaveable { mutableStateOf<Int?>(null) }
     var tab by rememberSaveable { mutableStateOf(0) }
     val years = remember(ui.trips) {
-        ui.trips.mapNotNull { it.startedAt?.atZone(zone)?.year }.distinct().sortedDescending()
+        ui.trips.mapNotNull { it.timestamp?.atZone(zone)?.year }.distinct().sortedDescending()
     }
     val from: Instant? = when (range) {
         null -> YearMonth.now().minusMonths(11).atDay(1).atStartOfDay(zone).toInstant()
@@ -67,7 +67,7 @@ fun StatsScreen(vm: AppViewModel) {
     val to: Instant? = range?.takeIf { it > 0 }?.let { YearMonth.of(it + 1, 1).atDay(1).atStartOfDay(zone).toInstant() }
     fun inRange(i: Instant?) = i != null && (from == null || !i.isBefore(from)) && (to == null || i.isBefore(to))
 
-    val trips = ui.trips.filter { inRange(it.startedAt) }
+    val trips = ui.trips.filter { inRange(it.timestamp) }
     val costs = vm.costs
     val months = remember(trips, ui.battery, costs) { History.monthly(trips, ui.battery, costs) }
 

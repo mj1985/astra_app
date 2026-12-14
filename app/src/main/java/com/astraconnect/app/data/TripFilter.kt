@@ -59,7 +59,7 @@ data class TripFilter(
 
     private fun inPeriod(t: Trip, zone: ZoneId): Boolean {
         if (period is TripPeriod.All) return true
-        val day = t.startedAt?.atZone(zone)?.toLocalDate() ?: return false
+        val day = t.timestamp?.atZone(zone)?.toLocalDate() ?: return false
         return period.contains(day)
     }
 

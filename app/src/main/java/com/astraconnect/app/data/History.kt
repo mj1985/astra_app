@@ -73,8 +73,8 @@ object History {
         costs: CostModel,
         zone: ZoneId = ZoneId.systemDefault(),
     ): List<MonthStats> = trips
-        .filter { it.startedAt != null }
-        .groupBy { YearMonth.from(it.startedAt!!.atZone(zone)) }
+        .filter { it.timestamp != null }
+        .groupBy { YearMonth.from(it.timestamp!!.atZone(zone)) }
         .map { (m, list) ->
             fun km(sel: (Trip) -> Boolean) = list.filter(sel).sumOf { it.distanceKm ?: 0.0 }
             MonthStats(

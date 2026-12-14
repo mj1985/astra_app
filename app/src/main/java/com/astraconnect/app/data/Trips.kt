@@ -74,6 +74,12 @@ data class Trip(
     val duration: Duration?
         get() = if (startedAt != null && stoppedAt != null) Duration.between(startedAt, stoppedAt) else null
 
+    /**
+     * Zeitpunkt zum Einordnen in Liste, Zeitraum und Statistik: der Start, und wenn er unbekannt ist das Ende.
+     * So verschwindet eine Fahrt ohne Startzeit nicht aus ihrem Monat.
+     */
+    val timestamp: Instant? get() = startedAt ?: stoppedAt
+
     val isMerged: Boolean get() = partKeys.size > 1
 
     /** Startadresse fehlt, lässt sich aber aus den Koordinaten ermitteln ([TripGeocoder]). */
@@ -125,7 +131,7 @@ data class Trip(
             val base = fix(parseSingle(entry))
             val absorbed = entry.arr("absorbed").objects()
             if (absorbed.isEmpty()) return base
-            val parts = (listOf(base) + absorbed.map { fix(parseSingle(it)) }).sortedBy { it.startedAt ?: Instant.EPOCH }
+            val parts = (listOf(base) + absorbed.map { fix(parseSingle(it)) }).sortedBy { it.timestamp ?: Instant.EPOCH }
             val first = parts.first()
             val last = parts.last()
             fun sumOrNull(sel: (Trip) -> Double?) = parts.mapNotNull(sel).takeIf { it.isNotEmpty() }?.sum()
@@ -206,13 +212,20 @@ data class Trip(
             val startPos = pos(raw, "startPosition", "start") ?: myopPos(ms)
             val endPos = pos(raw, "stopPosition", "endPosition", "stop", "end") ?: myopPos(me)
             val storedEnd = entry.optString("endAddress")
+            val stoppedAt = listOf(
+                parseInstant(firstStr(raw, "stoppedAt", "endedAt", "endDate", "stop.date", "end.date")),
+                parseInstant(me.str("date")),
+            ).firstOrNull { it != null && !it.isBefore(EARLIEST) }
 
             return Trip(
                 key = entry.optString("key").ifBlank { keyOf(raw) },
-                startedAt = parseInstant(firstStr(raw, "startedAt", "startDate", "start.date", "createdAt"))
-                    ?: parseInstant(ms.str("date")),
-                stoppedAt = parseInstant(firstStr(raw, "stoppedAt", "endedAt", "endDate", "stop.date", "end.date"))
-                    ?: parseInstant(me.str("date")),
+                startedAt = startTime(
+                    listOf(parseInstant(firstStr(raw, "startedAt", "startDate", "start.date", "createdAt")), parseInstant(ms.str("date"))),
+                    stoppedAt,
+                    // Fahrtdauer in Sekunden: API „duration“, myOpel „travelTime“
+                    listOf(raw.num("duration"), m.num("travelTime")),
+                ),
+                stoppedAt = stoppedAt,
                 distanceKm = distance,
                 startMileage = startMileage,
                 endMileage = endMileage,
@@ -266,6 +279,58 @@ data class Trip(
 
         /** Uhren von Auto und Server dürfen so weit auseinanderliegen. */
         private val CONTINUITY_CLOCK: Duration = Duration.ofMinutes(2)
+
+        /**
+         * Frühester glaubwürdiger Zeitpunkt einer Fahrt. myOpel exportiert eine fehlende Startzeit als Platzhalter
+         * (gesehen: „0002-11-30T00:00:00.000Z“, wohl das Null-Datum 0000-00-00 ohne Ära geschrieben, dazu eine
+         * `travelTime` von rund 2000 Jahren). Übernommen ergäbe das eine Fahrt im Jahr 2.
+         */
+        private val EARLIEST: Instant = Instant.parse("2000-01-01T00:00:00Z")
+
+        /** Länger dauert keine Fahrt; Opel und myOpel beginnen nach dem Abstellen eine neue. */
+        private val MAX_DURATION: Duration = Duration.ofDays(1)
+
+        /**
+         * Startzeit: die erste glaubwürdige Angabe aus [reported] (nicht vor [EARLIEST], nicht nach dem Ende).
+         * Gibt es keine, wird sie aus Ende − Dauer abgeleitet (die erste glaubwürdige Angabe in [durations], in
+         * Sekunden), sonst bleibt sie unbekannt. Die Kilometerstände der Nachbarfahrten helfen hier nicht: Sie
+         * zeigen nur, wann die Vorgängerin endete, nicht wann das Auto wieder losfuhr.
+         */
+        private fun startTime(reported: List<Instant?>, end: Instant?, durations: List<Double?>): Instant? {
+            reported.firstOrNull { it != null && !it.isBefore(EARLIEST) && (end == null || !it.isAfter(end.plus(CONTINUITY_CLOCK))) }
+                ?.let { return it }
+            val seconds = durations.firstOrNull { it != null && it >= 0 && it <= MAX_DURATION.seconds } ?: return null
+            return end?.minusSeconds(seconds.toLong())
+        }
+
+        /** Startzeiten gleich, wenn sie höchstens so weit auseinanderliegen. */
+        internal val MATCH_WINDOW: Duration = Duration.ofMinutes(3)
+
+        /** Kilometerstände gleich bei Abgleich über das Ende (myOpel rundet auf 100 m). */
+        private const val SAME_KM = 0.5
+
+        /**
+         * Dieselbe Fahrt? Gleiche Startzeit (± 3 min) oder gleicher Start-Kilometerstand (± 1 km) bei Start ± 30 min.
+         * Fehlt eine Startzeit, entscheidet das Ende (± 3 min) bei gleichem Kilometerstand an Start und Ende.
+         */
+        internal fun sameTrip(a: Trip, b: Trip): Boolean {
+            if (a.startedAt != null && b.startedAt != null) {
+                return closeInTime(a.startedAt, b.startedAt, MATCH_WINDOW) ||
+                    (closeInTime(a.startedAt, b.startedAt, Duration.ofMinutes(30)) && near(a.startMileage, b.startMileage, 1.0))
+            }
+            return a.stoppedAt != null && b.stoppedAt != null && closeInTime(a.stoppedAt, b.stoppedAt, MATCH_WINDOW) &&
+                near(a.startMileage, b.startMileage, SAME_KM) && near(a.endMileage, b.endMileage, SAME_KM)
+        }
+
+        /** Abstand für die Wahl unter mehreren passenden Fahrten ([sameTrip]): Start, ohne Start das Ende. */
+        internal fun matchGap(a: Trip, b: Trip): Long =
+            if (a.startedAt != null && b.startedAt != null) abs(Duration.between(a.startedAt, b.startedAt).seconds)
+            else abs(Duration.between(a.stoppedAt ?: return Long.MAX_VALUE, b.stoppedAt ?: return Long.MAX_VALUE).seconds)
+
+        internal fun closeInTime(a: Instant, b: Instant, window: Duration) =
+            abs(Duration.between(a, b).seconds) <= window.seconds
+
+        private fun near(a: Double?, b: Double?, km: Double) = a != null && b != null && abs(a - b) <= km
 
         /**
          * Startpunkt wie in der myOpel-App: Beginnt eine Fahrt dort, wo eine frühere endete (Kilometerstand
@@ -337,7 +402,7 @@ data class ImportResult(val read: Int, val matched: Int, val added: Int, val ski
         get() = buildString {
             append("$read Fahrt(en) gelesen: $matched mit vorhandenen abgeglichen, $added neu übernommen.")
             if (skippedOtherVin > 0) append(" $skippedOtherVin von einem anderen Fahrzeug übersprungen.")
-            if (invalid > 0) append(" $invalid ohne Startzeit ignoriert.")
+            if (invalid > 0) append(" $invalid ohne gültige Zeitangabe ignoriert.")
         }
 }
 
@@ -395,9 +460,33 @@ class TripStore(
         val tank = tankLiters()
         loaded?.let { (t, trips) -> if (t == tank) return trips }
         val entries = readEntries()
-        val fix = singleFix(entries, tank)
-        return entries.values.map { Trip.parse(it, fix) }.sortedByDescending { it.startedAt ?: Instant.EPOCH }
+        val singles = leaves(entries).map { Trip.parseSingle(it.json) }
+        val fix = singleFix(singles, tank)
+        val hidden = incompleteDuplicates(entries, singles)
+        return entries.values.filter { it.optString("key") !in hidden }.map { Trip.parse(it, fix) }
+            .sortedByDescending { it.timestamp ?: Instant.EPOCH }
             .also { loaded = tank to it }
+    }
+
+    /**
+     * Einträge, die nur ein unvollständiges Doppel einer anderen Fahrt sind: myOpel exportiert dieselbe Fahrt mitunter
+     * zweimal, einmal mit Platzhalter statt Startzeit. Ältere Importe haben daraus eine eigene Fahrt gemacht, die
+     * Strecke und Statistik doppelt zählen würde. Solche Einträge werden nicht angezeigt; die Datei bleibt, wie sie ist.
+     * Ausgenommen sind Einträge mit eigenen Angaben ([onlyImported]).
+     */
+    private fun incompleteDuplicates(entries: Map<String, JSONObject>, singles: List<Trip>): Set<String> =
+        singles.filter { t ->
+            t.startedAt == null && entries[t.key]?.let(::onlyImported) == true &&
+                singles.any { it.key != t.key && it.startedAt != null && Trip.sameTrip(it, t) }
+        }.mapTo(mutableSetOf()) { it.key }
+
+    /** Eintrag nur aus einem myOpel-Import: ohne API-Daten, Teilfahrten, Notiz, eigene Kategorie oder geänderte Adresse. */
+    private fun onlyImported(e: JSONObject): Boolean {
+        val m = e.optJSONObject("myop") ?: return false
+        fun fromMyop(field: String, place: String) = e.optString(field).let { it.isBlank() || it == Trip.myopAddress(m.obj(place)) }
+        return (e.optJSONObject("raw")?.length() ?: 0) == 0 && e.arr("absorbed").objects().isEmpty() && e.optString("note").isBlank() &&
+            (e.optString("category", TripCategory.UNSET.name) == TripCategory.UNSET.name || e.optBoolean("auto")) &&
+            fromMyop("startAddress", "start") && fromMyop("endAddress", "end")
     }
 
     /** Alle Einzelfahrten (Teilfahrten zusammengeführter Einträge einzeln). */
@@ -429,7 +518,7 @@ class TripStore(
             val twin = start?.let { s ->
                 all.firstOrNull { l ->
                     l.json.optString("key").startsWith(MYOP_PREFIX) &&
-                        Trip.parseSingle(l.json).startedAt?.let { closeInTime(it, s, MATCH_WINDOW) } == true
+                        Trip.parseSingle(l.json).startedAt?.let { Trip.closeInTime(it, s, Trip.MATCH_WINDOW) } == true
                 }
             }
             if (twin != null) {
@@ -450,8 +539,8 @@ class TripStore(
 
     /**
      * Importiert einen Export der myOpel-App (Datei *.myop bzw. ohne Endung, JSON).
-     * Fahrten, die schon im Fahrtenbuch stehen (gleiche Startzeit ± 3 min oder gleicher
-     * Kilometerstand innerhalb 30 min), werden ergänzt; alle anderen werden neu angelegt.
+     * Fahrten, die schon im Fahrtenbuch stehen ([Trip.sameTrip]), werden ergänzt; alle anderen werden neu angelegt.
+     * Ohne brauchbare Startzeit zählt das Ende, ohne beides wird der Datensatz übergangen.
      */
     @Synchronized
     fun importMyop(text: String, vin: String?): ImportResult {
@@ -480,31 +569,29 @@ class TripStore(
             }
             for (mt in trips) {
                 read++
-                val start = parseInstant(mt.obj("start").str("date"))
-                if (start == null) { invalid++; continue }
-                val startKm = mt.obj("start").num("mileage")
+                // Zeiten wie im Fahrtenbuch: Platzhalter (Jahr 2) gelten als unbekannt (Trip.parseSingle)
+                val incoming = myopTrip(mt)
+                val stamp = incoming.startedAt?.epochSecond?.toString() ?: incoming.stoppedAt?.let { "end-${it.epochSecond}" }
+                if (stamp == null) { invalid++; continue }
 
                 val match = candidates
-                    .filter { (_, t) -> t.key !in used && t.startedAt != null }
-                    .filter { (_, t) ->
-                        closeInTime(t.startedAt!!, start, MATCH_WINDOW) ||
-                            (closeInTime(t.startedAt, start, Duration.ofMinutes(30)) &&
-                                startKm != null && t.startMileage != null && abs(t.startMileage - startKm) <= 1.0)
-                    }
-                    .minByOrNull { (_, t) -> abs(Duration.between(t.startedAt!!, start).seconds) }
+                    // Jede Fahrt nimmt nur einen myOpel-Datensatz auf – außer Doppeln, bei denen eine Startzeit fehlt
+                    .filter { (_, t) -> (t.key !in used || t.startedAt == null || incoming.startedAt == null) && Trip.sameTrip(t, incoming) }
+                    // Fahrten mit Startzeit zuerst – sonst landet ein vollständiger Datensatz auf einem älteren Doppel
+                    .minWithOrNull(compareBy({ it.second.startedAt == null }, { Trip.matchGap(it.second, incoming) }))
 
                 val leafJson = if (match != null) {
                     matched++
                     match.first.json
                 } else {
                     added++
-                    val key = MYOP_PREFIX + start.epochSecond
-                    JSONObject().put("key", key).put("category", TripCategory.UNSET.name).also {
-                        entries[key] = it
-                        candidates += Leaf(it, it) to Trip.parseSingle(it)
-                    }
+                    val key = MYOP_PREFIX + stamp
+                    JSONObject().put("key", key).put("category", TripCategory.UNSET.name).also { entries[key] = it }
                 }
-                leafJson.put("myop", mt)
+                // myOpel exportiert dieselbe Fahrt mitunter doppelt, einmal ohne brauchbare Startzeit – der vollständige Datensatz bleibt
+                val old = leafJson.optJSONObject("myop")
+                if (old == null || incoming.startedAt != null || myopTrip(old).startedAt == null) leafJson.put("myop", mt)
+                if (match == null) candidates += Leaf(leafJson, leafJson) to Trip.parseSingle(leafJson)
                 // Adressen aus myOpel sind genauer als die Geokodierung – nur leere Felder füllen.
                 if (leafJson.optString("startAddress").isBlank()) Trip.myopAddress(mt.obj("start"))?.let { leafJson.put("startAddress", it) }
                 if (leafJson.optString("endAddress").isBlank()) Trip.myopAddress(mt.obj("end"))?.let { leafJson.put("endAddress", it) }
@@ -514,6 +601,8 @@ class TripStore(
         write(entries)
         return ImportResult(read, matched, added, skipped, invalid)
     }
+
+    private fun myopTrip(mt: JSONObject) = Trip.parseSingle(JSONObject().put("myop", mt))
 
     /**
      * Ändert eine Fahrt. Kategorie/Notiz gelten für den (ggf. zusammengeführten) Eintrag,
@@ -680,9 +769,9 @@ class TripStore(
 
         val sb = StringBuilder("\uFEFF")
         sb.appendLine("Datum;Abfahrt;Ankunft;Startort;Zielort;km-Stand Start;km-Stand Ende;Strecke km;Kategorie;Zweck / Notiz;Kraftstoff l;Ø Kraftstoff l/100 km;Strom kWh;Akku Start %;Akku Ende %;Akku-Verbrauch kWh (berechnet);kWh/100 km;Kosten ${Currency.current.symbol}")
-        trips.sortedBy { it.startedAt ?: Instant.EPOCH }.forEach { t ->
+        trips.sortedBy { it.timestamp ?: Instant.EPOCH }.forEach { t ->
             val b = battery[t.key]
-            sb.append(t.startedAt?.let(date::format).orEmpty()).append(';')
+            sb.append(t.timestamp?.let(date::format).orEmpty()).append(';')
                 .append(t.startedAt?.let(time::format).orEmpty()).append(';')
                 .append(t.stoppedAt?.let(time::format).orEmpty()).append(';')
                 .append(q(place(t.startAddress, t.startPos))).append(';')
@@ -708,9 +797,5 @@ class TripStore(
 
     private companion object {
         const val MYOP_PREFIX = "myop-"
-        val MATCH_WINDOW: Duration = Duration.ofMinutes(3)
-
-        fun closeInTime(a: Instant, b: Instant, window: Duration) =
-            abs(Duration.between(a, b).seconds) <= window.seconds
     }
 }

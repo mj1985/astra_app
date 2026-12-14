@@ -110,7 +110,7 @@ fun TripLogScreen(vm: AppViewModel) {
     val ctx = LocalContext.current
     // Jahre und Monate mit Fahrten – für die Auswahl des Zeitraums
     val months = remember(ui.trips) {
-        ui.trips.mapNotNullTo(mutableSetOf()) { t -> t.startedAt?.atZone(ZoneId.systemDefault())?.let(YearMonth::from) }
+        ui.trips.mapNotNullTo(mutableSetOf()) { t -> t.timestamp?.atZone(ZoneId.systemDefault())?.let(YearMonth::from) }
     }
     val years = remember(months) { months.map { it.year }.distinct().sortedDescending() }
     var filter by rememberSaveable { mutableStateOf(TripFilter()) }
@@ -514,7 +514,7 @@ private fun TripItem(t: Trip, b: BatteryUse?, vm: AppViewModel, onClick: () -> U
     ) {
         Column(Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t.startedAt.dateLong(), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Text(t.timestamp.dateLong(), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 Text(t.distanceKm.km(1), fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
             }
             Text(
@@ -607,7 +607,7 @@ private fun TripSheet(t: Trip, b: BatteryUse?, capacityKwh: Double, vm: AppViewM
     )) {
         LazyColumn(Modifier.navigationBarsPadding().padding(horizontal = 20.dp)) {
             item {
-                Text("Fahrt vom ${t.startedAt.dateLong()}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Text("Fahrt vom ${t.timestamp.dateLong()}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(8.dp))
                 val route = remember(t.key, vm.ui.routeVersion) { vm.routeFor(t) }
                 val waypoints = remember(t.key, vm.ui.routeVersion) { vm.waypointsFor(t) }

@@ -271,7 +271,7 @@ fun MapScreen(vm: AppViewModel) {
     val fuel = ChartColors.fuel.toArgb()
     val accent = MaterialTheme.colorScheme.primary.toArgb()
     val since = if (period == 0) null else Instant.now().minus(period.toLong(), ChronoUnit.DAYS)
-    val trips = ui.trips.filter { since == null || (it.startedAt?.isAfter(since) == true) }
+    val trips = ui.trips.filter { since == null || (it.timestamp?.isAfter(since) == true) }
     val spots = remember(trips) { PlaceBook.hotspots(trips) }
     // Aufgezeichnete Streckenverläufe (routeVersion: nach neuen Standorten neu bestimmen)
     val routes = remember(trips, ui.routeVersion) { trips.associate { it.key to vm.routeFor(it) } }

@@ -86,8 +86,8 @@ class CostModel(
         t?.let { at -> charges.lastOrNull { !it.start.isAfter(at) }?.pricePerBatteryKwh }
             ?: prices.powerPerKwh * (1 + prices.chargeLossPct / 100.0)
 
-    fun fuelCost(t: Trip): Double? = t.fuelLiters?.let { it * fuelPriceAt(t.startedAt) }
-    fun powerCost(t: Trip, b: BatteryUse?): Double? = b?.kwh?.let { it * powerPriceAt(t.startedAt) }
+    fun fuelCost(t: Trip): Double? = t.fuelLiters?.let { it * fuelPriceAt(t.timestamp) }
+    fun powerCost(t: Trip, b: BatteryUse?): Double? = b?.kwh?.let { it * powerPriceAt(t.timestamp) }
 
     fun tripCost(t: Trip, b: BatteryUse?): Double? {
         val f = fuelCost(t)

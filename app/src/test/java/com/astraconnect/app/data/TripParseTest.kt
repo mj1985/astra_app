@@ -7,6 +7,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneOffset
 
 class TripParseTest {
 
@@ -152,5 +155,75 @@ class TripParseTest {
         val t = Trip.parse(JSONObject().put("key", "f").put("raw", JSONObject().put("id", "f")
             .put("energyConsumptions", JSONArray().put(JSONObject().put("type", "Fuel").put("consumption", 5649.76)))))
         assertEquals(t, t.checkFuel(0.0))
+    }
+
+    // ------------------------------------------------------------------ unplausible Startzeiten
+
+    /**
+     * myOpel-Datensatz wie im Export gesehen: Platzhalter statt Startzeit, `travelTime` daraus berechnet (≈ 2021 Jahre).
+     * In der App erschien das als „Sa., 30.11.0002, 00:53 – 15:13“, Dauer 17.719.813 h.
+     */
+    private fun placeholderStart(travelTime: Long = 63_791_496_388) = JSONObject()
+        .put("start", JSONObject().put("mileage", 7526.7).put("date", "0002-11-30T00:00:00.000Z"))
+        .put("end", JSONObject().put("mileage", 7533.1).put("date", "2024-05-18T13:13:00.000Z"))
+        .put("distance", 1.800293).put("travelTime", travelTime)
+
+    @Test
+    fun myopPlaceholderStart_isUnknown() {
+        val t = Trip.parse(JSONObject().put("key", "myop--62075289600").put("myop", placeholderStart()))
+        assertNull(t.startedAt)
+        assertNull(t.duration)
+        assertEquals(Instant.parse("2024-05-18T13:13:00Z"), t.stoppedAt)
+        // eingeordnet wird nach dem Ende – nicht im Jahr 2
+        assertEquals(2024, t.timestamp!!.atZone(ZoneOffset.UTC).year)
+        assertEquals(7526.7, t.startMileage!!, 1e-9)
+        assertEquals(7533.1, t.endMileage!!, 1e-9)
+    }
+
+    @Test
+    fun missingStart_isDerivedFromEndMinusDuration() {
+        val t = Trip.parse(JSONObject().put("key", "k").put("myop", placeholderStart(travelTime = 300)))
+        assertEquals(Instant.parse("2024-05-18T13:08:00Z"), t.startedAt)
+        assertEquals(Duration.ofMinutes(5), t.duration)
+    }
+
+    @Test
+    fun apiWithoutStart_usesDuration() {
+        val raw = JSONObject().put("id", "a").put("stoppedAt", "2026-09-28T07:26:16Z").put("duration", 752)
+        assertEquals(Instant.parse("2026-09-28T07:13:44Z"), Trip.parse(JSONObject().put("key", "a").put("raw", raw)).startedAt)
+    }
+
+    @Test
+    fun startAfterEnd_isDiscarded() {
+        val mt = placeholderStart()
+        mt.getJSONObject("start").put("date", "2024-05-18T14:00:00.000Z")
+        assertNull(Trip.parse(JSONObject().put("key", "k").put("myop", mt)).startedAt)
+    }
+
+    @Test
+    fun startJustAfterEnd_withinClockTolerance_isKept() {
+        // Start von der API (sekundengenau), Ende aus myOpel (auf die Minute): darf sich überschneiden
+        val raw = JSONObject().put("id", "a").put("startedAt", "2024-05-18T13:13:40Z")
+        val mt = placeholderStart()
+        val t = Trip.parse(JSONObject().put("key", "a").put("raw", raw).put("myop", mt))
+        assertEquals(Instant.parse("2024-05-18T13:13:40Z"), t.startedAt)
+    }
+
+    @Test
+    fun implausibleApiStart_fallsBackToMyopStart() {
+        val raw = JSONObject().put("id", "a").put("startedAt", "0001-01-01T00:00:00Z").put("stoppedAt", "2024-05-18T13:13:05Z")
+        val mt = placeholderStart()
+        mt.getJSONObject("start").put("date", "2024-05-18T13:08:00.000Z")
+        assertEquals(Instant.parse("2024-05-18T13:08:00Z"), Trip.parse(JSONObject().put("key", "a").put("raw", raw).put("myop", mt)).startedAt)
+    }
+
+    @Test
+    fun placeholderEnd_isUnknown_startIsKept() {
+        val mt = placeholderStart()
+        mt.getJSONObject("start").put("date", "2024-05-18T13:08:00.000Z")
+        mt.getJSONObject("end").put("date", "0002-11-30T00:00:00.000Z")
+        val t = Trip.parse(JSONObject().put("key", "k").put("myop", mt))
+        assertNull(t.stoppedAt)
+        assertEquals(Instant.parse("2024-05-18T13:08:00Z"), t.startedAt)
     }
 }

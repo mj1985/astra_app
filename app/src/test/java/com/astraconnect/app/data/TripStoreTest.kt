@@ -11,6 +11,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.Instant
 
 class TripStoreTest {
@@ -106,6 +107,90 @@ class TripStoreTest {
         store.merge(listOf(api("a1", "2026-11-01T07:00:00Z", "2026-11-01T07:12:00Z", 4.6, 100.0)))
         store.importMyop(myopFile("VIN1", myopTrip("2026-11-14T07:00:00.001Z", "2026-11-14T07:12:00.001Z", 4.6, 200.0)), "VIN1")
         assertEquals(Instant.parse("2026-11-01T07:00:00Z"), store.newestStart())
+    }
+
+    // ------------------------------------------------------------------ myOpel-Doppel mit Platzhalter statt Startzeit
+
+    // Wie im Export gesehen: dieselbe Fahrt zweimal (verschiedene idPims), einmal mit Platzhalter-Start und unsinniger travelTime
+    private fun goodRecord() =
+        myopTrip("2024-05-18T13:08:00.000Z", "2024-05-18T13:13:00.000Z", 6.4, 7526.7).put("idPims", 315).put("travelTime", 300)
+    private fun placeholderRecord() =
+        myopTrip("0002-11-30T00:00:00.000Z", "2024-05-18T13:13:00.000Z", 6.4, 7526.7).put("idPims", 306).put("travelTime", 63_791_496_388)
+
+    private val goodStart = Instant.parse("2024-05-18T13:08:00Z")
+
+    private fun assertNoYearBefore2000(trips: List<Trip>) =
+        assertTrue(trips.none { t -> listOfNotNull(t.startedAt, t.stoppedAt, t.timestamp).any { it.isBefore(Instant.parse("2000-01-01T00:00:00Z")) } })
+
+    @Test
+    fun import_placeholderDuplicate_becomesOneTrip_inEitherOrder() {
+        for ((name, records) in listOf("gut zuerst" to listOf(goodRecord(), placeholderRecord()), "Platzhalter zuerst" to listOf(placeholderRecord(), goodRecord()))) {
+            val s = TripStore(File(tmp.newFolder(), "fahrtenbuch.json"), tmp.newFolder())
+            val r = s.importMyop(myopFile("VIN1", *records.toTypedArray()), "VIN1")
+            assertEquals(name, 1, r.added); assertEquals(name, 1, r.matched)
+            val t = s.load().single()
+            assertEquals(name, goodStart, t.startedAt)
+            assertEquals(name, 315, t.myop!!.optInt("idPims"))
+        }
+    }
+
+    @Test
+    fun import_placeholderWithoutTwin_keepsTripWithUnknownStart() {
+        val r = store.importMyop(myopFile("VIN1", placeholderRecord()), "VIN1")
+        assertEquals(1, r.added)
+        val t = store.load().single()
+        assertNull(t.startedAt)
+        assertEquals(Instant.parse("2024-05-18T13:13:00Z"), t.timestamp)
+        assertEquals("myop-end-1716037980", t.key)
+        assertNoYearBefore2000(store.load())
+    }
+
+    @Test
+    fun import_withoutAnyUsableTime_isInvalid() {
+        val record = placeholderRecord()
+        record.getJSONObject("end").put("date", "0002-11-30T00:00:00.000Z")
+        val r = store.importMyop(myopFile("VIN1", record), "VIN1")
+        assertEquals(1, r.invalid); assertEquals(0, r.added)
+        assertTrue(r.summary, r.summary.contains("ohne gültige Zeitangabe"))
+    }
+
+    /** Fahrtenbuch, wie es ein älterer Import aus dem doppelten Export angelegt hat. */
+    private fun olderImport(note: String = ""): TripStore {
+        val f = File(tmp.newFolder(), "fahrtenbuch.json")
+        f.writeText(JSONArray()
+            .put(JSONObject().put("key", "myop-1716037680").put("category", "UNSET").put("myop", goodRecord())
+                .put("startAddress", "Tilsitstraße 6, 23569 Lübeck").put("endAddress", "Seelandstraße 14, 23569 Lübeck"))
+            .put(JSONObject().put("key", "myop--62075289600").put("category", "UNSET").put("note", note).put("myop", placeholderRecord())
+                .put("startAddress", "Tilsitstraße 6, 23569 Lübeck").put("endAddress", "Seelandstraße 14, 23569 Lübeck"))
+            .toString())
+        return TripStore(f, tmp.newFolder())
+    }
+
+    @Test
+    fun load_hidesPlaceholderDuplicate_fromOlderImport_withoutChangingTheFile() {
+        val s = olderImport()
+        val trips = s.load()
+        assertEquals(listOf("myop-1716037680"), trips.map { it.key })
+        assertEquals(goodStart, trips.single().startedAt)
+        assertNoYearBefore2000(trips)
+        assertEquals(2, s.rawEntries().length())
+
+        // Erneuter Import derselben Datei: nichts kommt hinzu, der vollständige Datensatz bleibt
+        val r = s.importMyop(myopFile("VIN1", goodRecord(), placeholderRecord()), "VIN1")
+        assertEquals(0, r.added); assertEquals(2, r.matched)
+        val after = s.load().single()
+        assertEquals(goodStart, after.startedAt)
+        assertEquals(315, after.myop!!.optInt("idPims"))
+    }
+
+    @Test
+    fun load_keepsPlaceholderDuplicate_withOwnNote() {
+        val trips = olderImport(note = "Tanken").load()
+        assertEquals(2, trips.size)
+        val kept = trips.first { it.key == "myop--62075289600" }
+        assertNull(kept.startedAt)
+        assertEquals(Instant.parse("2024-05-18T13:13:00Z"), kept.timestamp)
+        assertNoYearBefore2000(trips)
     }
 
     // ------------------------------------------------------------------ Zusammenführen
