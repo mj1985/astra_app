@@ -87,6 +87,12 @@ object CarCatalog {
         CarVariant("grandland-ev", "Grandland", "Grandland Electric", "73 kWh netto, auch AWD", Powertrain.BEV, 2024..OPEN, usableKwh = 73.0),
         CarVariant("grandland-ev-82", "Grandland", "Grandland Electric", "82 kWh netto", Powertrain.BEV, 2024..2025, usableKwh = 82.2),
         CarVariant("grandland-ev-97", "Grandland", "Grandland Electric", "97 kWh netto, 231 PS", Powertrain.BEV, 2025..OPEN, usableKwh = 96.9),
+        // Frontera (ab 2024) – Bauzeiträume, Tank und Akku brutto (dort „Energieinhalt“) laut Wikipedia „Opel Frontera
+        // (2024)“ (Technische Daten), Akku netto laut Opel. Benziner (ab 08/2026) und Mild-Hybrid 48 V haben denselben Tank.
+        CarVariant("frontera-ev-43", "Frontera", "Frontera Electric", "44 kWh brutto", Powertrain.BEV, 2024..OPEN, usableKwh = 43.0),
+        CarVariant("frontera-ev-52", "Frontera", "Frontera Electric", "Extended Range · 54 kWh brutto", Powertrain.BEV, 2025..OPEN,
+            usableKwh = 52.0),
+        CarVariant("frontera", "Frontera", "Frontera", "Mild-Hybrid 48 V oder Benziner", Powertrain.ICE, 2024..OPEN, tankLiters = 44.0),
         // Transporter und Vans
         CarVariant("vivaro-e-68", "Vivaro", "Vivaro-e", null, Powertrain.BEV, 2020..OPEN, usableKwh = 68.0),
         CarVariant("zafira-e-68", "Zafira", "Zafira-e Life", null, Powertrain.BEV, 2020..OPEN, usableKwh = 68.0),
@@ -97,6 +103,7 @@ object CarCatalog {
     private val FAMILIES = listOf(
         "VXKUH" to "Corsa", "VXKUP" to "Corsa", "VXKUK" to "Mokka", "VXKUS" to "Mokka",
         "VXKKC" to "Grandland", "VXEV1" to "Vivaro", "VXEVZ" to "Zafira",
+        "VXKCM" to "Frontera", "VXKCS" to "Frontera", // Electric bzw. Mild-Hybrid
         "VXKF" to "Astra", "W0VZ" to "Grandland", "W0VE" to "Combo",
     ).sortedByDescending { it.first.length }
 

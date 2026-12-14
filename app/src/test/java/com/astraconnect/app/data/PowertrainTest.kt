@@ -123,6 +123,26 @@ class PowertrainTest {
     }
 
     @Test
+    fun frontera_recognizedByVin() {
+        fun electric(year: Char) = "VXKCMZKX0${year}1234567"
+        fun mhev(year: Char) = "VXKCSZKX0${year}1234567"
+        assertEquals("Frontera", CarCatalog.family(electric('S')))
+        assertEquals("Frontera", CarCatalog.family(mhev('S')))
+        // 2024 gab es nur den 44-kWh-Akku, ab 2025 beide
+        val y2024 = CarCatalog.candidates(electric('R'), Powertrain.BEV).preselected
+        assertEquals("frontera-ev-43", y2024?.id)
+        assertEquals(43.0, y2024?.usableKwh)
+        assertNull(CarCatalog.candidates(electric('S'), Powertrain.BEV).preselected)
+        val own = VehicleProfile.resolve(null, 52.0, null, null, electric('S'), status(80.0, null))
+        assertTrue(own.modelConfirmed)
+        assertEquals("frontera-ev-52", own.model?.id)
+        // Mild-Hybrid zählt als Verbrenner
+        val p = VehicleProfile.resolve(null, null, null, null, mhev('S'), status(null, 60.0))
+        assertEquals("frontera", p.model?.id)
+        assertEquals(44.0, p.tankLiters, 1e-9)
+    }
+
+    @Test
     fun corsa_combustionTankDecidesVariant() {
         val vin = "VXKUPHNSZP1234567" // 2023: alle drei Verbrenner möglich
         assertNull(CarCatalog.candidates(vin, Powertrain.ICE).preselected)
