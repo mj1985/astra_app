@@ -99,6 +99,10 @@ data class UiState(
     val trips: List<Trip> = emptyList(),
     val tripsSyncing: Boolean = false,
     val tripsInfo: String? = null,
+    /** [tripsInfo] meldet einen Fehler (Abruf oder Import fehlgeschlagen). */
+    val tripsFailed: Boolean = false,
+    /** Wann die Fahrten zuletzt vom Server abgerufen wurden (App oder Hintergrund-Job), siehe [VehicleSettings.tripsSyncedAt]. */
+    val tripsSyncedAt: Instant? = null,
     /** Wird erhöht, wenn neue Standorte aufgezeichnet wurden (Karten neu zeichnen). */
     val routeVersion: Int = 0,
     // Akku-Verbrauch
@@ -306,6 +310,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 rawStatus = statusJson.toString(2),
                 rawMaintenance = maintenance?.toString(2),
                 trips = trips,
+                tripsSyncedAt = vehicleSettings.tripsSyncedAt,
                 routeVersion = if (stored.newPosition) ui.routeVersion + 1 else ui.routeVersion,
             )
             recomputeBattery()
@@ -360,6 +365,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             rawStatus = s?.toString(2),
             rawMaintenance = m?.toString(2),
             chargeLimit = vs.chargeLimit,
+            tripsSyncedAt = vs.tripsSyncedAt,
             maintDueDate = vs.maintenanceDueDate,
             maintDueMileage = vs.maintenanceDueMileage,
         )
@@ -403,7 +409,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         Garage.select(getApplication(), id)
         ui = withStoredStatus(
             ui.copy(
-                selectedId = id, commands = emptyList(), tripsInfo = null, navResults = emptyList(), navInfo = null,
+                selectedId = id, commands = emptyList(), tripsInfo = null, tripsFailed = false, navResults = emptyList(), navInfo = null,
                 // Bis die Daten dieses Fahrzeugs gelesen sind, nichts vom vorigen zeigen
                 trips = emptyList(), fuelEntries = emptyList(), chargeEntries = emptyList(),
                 battery = emptyMap(), snapshots = emptyList(), snapshotCount = 0, lastSnapshot = null,
@@ -421,10 +427,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun syncTrips(full: Boolean = false) = viewModelScope.launch {
         val vehicleId = ui.vehicle?.id ?: run {
-            ui = ui.copy(tripsInfo = "Bitte zuerst die Fahrzeugdaten laden.")
+            ui = ui.copy(tripsInfo = "Bitte zuerst die Fahrzeugdaten laden.", tripsFailed = true)
             return@launch
         }
-        ui = ui.copy(tripsSyncing = true, tripsInfo = null)
+        ui = ui.copy(tripsSyncing = true, tripsInfo = null, tripsFailed = false)
         // Fest an dieses Fahrzeug gebunden – auch wenn während des Abrufs umgeschaltet wird
         val store = Stores.trips(getApplication(), vehicleId)
         try {
@@ -436,9 +442,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 val added = store.merge(raw)
                 Triple(added, applyRules(store, places, rules), store.load())
             }
+            // Auch wenn inzwischen umgeschaltet wurde: Die Fahrten dieses Fahrzeugs sind jetzt abgerufen
+            val syncedAt = Instant.now()
+            VehicleSettings(getApplication(), vehicleId).tripsSyncedAt = syncedAt
             if (vid != vehicleId) return@launch
             ui = ui.copy(
                 trips = trips,
+                tripsSyncedAt = syncedAt,
                 tripsInfo = (if (added == 0) "Keine neuen Fahrten." else "$added neue Fahrt(en) übernommen.") +
                     if (auto > 0) " $auto automatisch zugeordnet." else ""
             )
@@ -447,7 +457,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: AuthExpiredException) {
             ui = ui.copy(loggedIn = false, error = e.message)
         } catch (e: Exception) {
-            ui = ui.copy(tripsInfo = "Fahrten konnten nicht geladen werden: ${e.message}")
+            ui = ui.copy(tripsInfo = "Fahrten konnten nicht geladen werden: ${e.message}", tripsFailed = true)
         } finally {
             ui = ui.copy(tripsSyncing = false)
         }
@@ -463,7 +473,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Importiert einen myOpel-Export (*.myop oder ohne Endung) und gleicht ihn mit dem Fahrtenbuch ab. */
     fun importMyop(uri: Uri) = viewModelScope.launch {
-        ui = ui.copy(tripsSyncing = true, tripsInfo = null)
+        ui = ui.copy(tripsSyncing = true, tripsInfo = null, tripsFailed = false)
         val store = tripStore
         val vin = ui.vehicle?.vin
         val places = ui.places
@@ -484,9 +494,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             recomputeBattery()
             resolveAddresses(store)
         } catch (e: org.json.JSONException) {
-            ui = ui.copy(tripsInfo = "Import fehlgeschlagen: Die Datei ist kein gültiger myOpel-Export.")
+            ui = ui.copy(tripsInfo = "Import fehlgeschlagen: Die Datei ist kein gültiger myOpel-Export.", tripsFailed = true)
         } catch (e: Exception) {
-            ui = ui.copy(tripsInfo = "Import fehlgeschlagen: ${e.message ?: e}")
+            ui = ui.copy(tripsInfo = "Import fehlgeschlagen: ${e.message ?: e}", tripsFailed = true)
         } finally {
             ui = ui.copy(tripsSyncing = false)
         }
@@ -506,17 +516,17 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Hängt eine Fahrt an die vorherige an (z. B. Umparken oder kurzer Zwischenstopp). */
     fun mergeTripWithPrevious(key: String): Boolean {
         val merged = tripStore.mergeWithPrevious(key) ?: run {
-            ui = ui.copy(tripsInfo = "Keine vorherige Fahrt zum Zusammenführen gefunden.")
+            ui = ui.copy(tripsInfo = "Keine vorherige Fahrt zum Zusammenführen gefunden.", tripsFailed = false)
             return false
         }
-        ui = ui.copy(trips = tripStore.load(), tripsInfo = "Fahrten zusammengeführt.")
+        ui = ui.copy(trips = tripStore.load(), tripsInfo = "Fahrten zusammengeführt.", tripsFailed = false)
         recomputeBattery()
         return merged.isNotEmpty()
     }
 
     fun splitTrip(key: String) {
         tripStore.split(key)
-        ui = ui.copy(trips = tripStore.load(), tripsInfo = "Zusammenführung aufgehoben.")
+        ui = ui.copy(trips = tripStore.load(), tripsInfo = "Zusammenführung aufgehoben.", tripsFailed = false)
         recomputeBattery()
     }
 
@@ -602,7 +612,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Wendet die Regeln auf alle noch nicht zugeordneten Fahrten an. */
     fun applyRulesNow(): Int {
         val n = applyRulesQuietly()
-        ui = ui.copy(trips = tripStore.load(), tripsInfo = if (n == 0) "Keine weiteren Fahrten passen zu den Regeln." else "$n Fahrt(en) automatisch zugeordnet.")
+        ui = ui.copy(
+            trips = tripStore.load(), tripsFailed = false,
+            tripsInfo = if (n == 0) "Keine weiteren Fahrten passen zu den Regeln." else "$n Fahrt(en) automatisch zugeordnet.",
+        )
         return n
     }
 

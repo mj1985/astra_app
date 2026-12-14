@@ -3,6 +3,7 @@ package com.astraconnect.app.data
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 
 /** Preise für die Kostenberechnung. */
@@ -97,6 +98,14 @@ class VehicleSettings(context: Context, val vehicleId: String) {
     fun clearCache() {
         prefs.edit().remove("cache_status").remove("cache_maint").apply()
     }
+
+    /**
+     * Wann die Fahrten zuletzt vom Server abgerufen wurden – in der App oder vom Hintergrund-Job; null = noch nie.
+     * Nicht der Stand des Fahrzeugs ([VehicleStatus.updatedAt]): Fahrten kommen über einen eigenen Abruf.
+     */
+    var tripsSyncedAt: Instant?
+        get() = prefs.getLong("trips_synced_at", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+        set(v) = prefs.edit().apply { if (v == null) remove("trips_synced_at") else putLong("trips_synced_at", v.toEpochMilli()) }.apply()
 
     /** Fahrzeug-Einstellungen für die Datensicherung. */
     fun toJson(): JSONObject = JSONObject()

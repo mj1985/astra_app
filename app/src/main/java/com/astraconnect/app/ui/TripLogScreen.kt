@@ -1,6 +1,7 @@
 package com.astraconnect.app.ui
 
 import android.content.Intent
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,13 +29,18 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -54,6 +60,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
@@ -138,11 +145,17 @@ fun TripLogScreen(vm: AppViewModel) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { vm.syncTrips() }, enabled = !ui.tripsSyncing) {
-                    Icon(Icons.Filled.Sync, null); Spacer(Modifier.width(6.dp)); Text("Fahrten abrufen")
-                }
-                OutlinedButton(onClick = {
+            val count = if (shown.size == 1) "1 Fahrt" else "${shown.size} Fahrten"
+            SyncBar(
+                syncedAt = ui.tripsSyncedAt,
+                info = ui.tripsInfo,
+                failed = ui.tripsFailed,
+                busy = ui.tripsSyncing,
+                // Exportiert wird, was der Filter zeigt – das soll man vor dem Teilen sehen
+                exportLabel = if (filter.isActive) "$count · aktueller Filter" else "Alle $count",
+                canExport = shown.isNotEmpty(),
+                onSync = { vm.syncTrips() },
+                onExport = {
                     val uri = vm.exportCsv(shown)
                     val send = Intent(Intent.ACTION_SEND).apply {
                         type = "text/csv"
@@ -151,17 +164,10 @@ fun TripLogScreen(vm: AppViewModel) {
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     }
                     ctx.startActivity(Intent.createChooser(send, "Fahrtenbuch exportieren"))
-                }, enabled = shown.isNotEmpty()) {
-                    Icon(Icons.Filled.Share, null); Spacer(Modifier.width(6.dp)); Text("CSV")
-                }
-                OutlinedButton(onClick = { importLauncher.launch(arrayOf("*/*")) }, enabled = !ui.tripsSyncing) {
-                    Icon(Icons.Filled.FileOpen, null); Spacer(Modifier.width(6.dp)); Text("myOpel-Import")
-                }
-            }
-            if (ui.tripsSyncing) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp))
-            ui.tripsInfo?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
-            }
+                },
+                onImport = { importLauncher.launch(arrayOf("*/*")) },
+                onFullSync = { vm.syncTrips(full = true) },
+            )
         }
 
         item {
@@ -243,7 +249,7 @@ fun TripLogScreen(vm: AppViewModel) {
             item {
                 Column(Modifier.padding(vertical = 24.dp)) {
                     Text(
-                        if (ui.trips.isEmpty()) "Noch keine Fahrten gespeichert. Tippe auf „Fahrten abrufen“, um die Fahrten aus My Trip Report zu laden."
+                        if (ui.trips.isEmpty()) "Noch keine Fahrten gespeichert. Tippe auf „Abrufen“, um die Fahrten aus My Trip Report zu laden."
                         else "Keine Fahrten für diesen Filter.",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -255,14 +261,6 @@ fun TripLogScreen(vm: AppViewModel) {
         }
 
         items(shown, key = { it.key }) { t -> TripItem(t, ui.battery[t.key], vm) { editing = t } }
-
-        if (ui.trips.isNotEmpty()) {
-            item {
-                TextButton(onClick = { vm.syncTrips(full = true) }, enabled = !ui.tripsSyncing) {
-                    Text("Alle Fahrten der letzten 12 Monate erneut abrufen")
-                }
-            }
-        }
     }
 
     editing?.let { t ->
@@ -287,6 +285,116 @@ fun TripLogScreen(vm: AppViewModel) {
             onConfirm = { filter = filter.copy(period = it); rangeDialog = false },
         )
     }
+}
+
+// ---------------------------------------------------------------------------------- Abruf
+
+/**
+ * Statuszeile über dem Filter: wann die Fahrten zuletzt abgerufen wurden, die letzte Meldung und „Abrufen“.
+ * Seltenes – CSV-Export, myOpel-Import, die letzten 12 Monate neu abrufen – liegt im Menü daneben.
+ */
+@Composable
+private fun SyncBar(
+    syncedAt: Instant?,
+    info: String?,
+    failed: Boolean,
+    busy: Boolean,
+    exportLabel: String,
+    canExport: Boolean,
+    onSync: () -> Unit,
+    onExport: () -> Unit,
+    onImport: () -> Unit,
+    onFullSync: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.surfaceContainerLow,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+    ) {
+        Box {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val (icon, tint) = when {
+                    busy -> Icons.Filled.Sync to colors.primary
+                    failed -> Icons.Filled.Warning to colors.error
+                    syncedAt != null -> Icons.Filled.CheckCircle to Ok
+                    else -> Icons.Filled.History to colors.onSurfaceVariant
+                }
+                Icon(icon, null, tint = tint, modifier = Modifier.size(22.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (busy) "Wird aktualisiert …" else syncedAt?.let(::syncedLabel) ?: "Noch nicht abgerufen",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    // Während des Abrufs der bisherige Stand, sonst die letzte Meldung
+                    (if (busy) syncedAt?.let(::syncedLabel) else info)?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (failed && !busy) colors.error else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                Button(onClick = onSync, enabled = !busy, contentPadding = ButtonDefaults.ButtonWithIconContentPadding) {
+                    Icon(Icons.Filled.Sync, null, Modifier.size(ButtonDefaults.IconSize))
+                    Spacer(Modifier.width(ButtonDefaults.IconSpacing))
+                    Text("Abrufen")
+                }
+                var menu by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, "Weitere Aktionen") }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text("Als CSV teilen")
+                                    Text(exportLabel, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                }
+                            },
+                            leadingIcon = { Icon(Icons.Filled.Share, null) },
+                            enabled = canExport,
+                            onClick = { menu = false; onExport() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("myOpel-Export importieren") },
+                            leadingIcon = { Icon(Icons.Filled.FileOpen, null) },
+                            enabled = !busy,
+                            onClick = { menu = false; onImport() },
+                        )
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                        DropdownMenuItem(
+                            text = { Text("Letzte 12 Monate neu abrufen") },
+                            leadingIcon = { Icon(Icons.Filled.History, null) },
+                            enabled = !busy,
+                            onClick = { menu = false; onFullSync() },
+                        )
+                    }
+                }
+            }
+            if (busy) {
+                LinearProgressIndicator(
+                    Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+/** „Abgerufen heute, 14:05“, „… gestern, 14:05“, sonst „… am 20.11., 14:05“ (aus einem anderen Jahr mit Jahr). */
+private fun syncedLabel(at: Instant): String {
+    val zone = ZoneId.systemDefault()
+    val day = at.atZone(zone).toLocalDate()
+    val today = LocalDate.now(zone)
+    return "Abgerufen " + when (day) {
+        today -> "heute"
+        today.minusDays(1) -> "gestern"
+        else -> "am " + (if (day.year == today.year) periodDay else periodDate).format(day)
+    } + ", " + at.time()
 }
 
 // ---------------------------------------------------------------------------------- Filter

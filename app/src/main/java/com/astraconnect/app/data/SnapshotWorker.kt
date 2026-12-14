@@ -12,6 +12,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.astraconnect.app.widget.Widgets
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 /**
@@ -60,6 +61,7 @@ class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         if (moved) {
             val trips = Stores.trips(ctx, vehicleId)
             trips.merge(api.trips(vehicleId, trips.newestStart()?.minusSeconds(3600)))
+            VehicleSettings(ctx, vehicleId).tripsSyncedAt = Instant.now()
             val book = Stores.places(ctx)
             val places = book.places()
             val rules = book.rules()
