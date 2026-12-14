@@ -74,9 +74,19 @@ object CarCatalog {
         CarVariant("mokka-b-ev-51", "Mokka", "Mokka Electric", "auch GSE · 54 kWh brutto", Powertrain.BEV, 2023..OPEN, usableKwh = 50.8),
         CarVariant("mokka-b", "Mokka", "Mokka", "Benziner, Diesel oder Mild-Hybrid", Powertrain.ICE, 2021..OPEN, tankLiters = 44.0),
         // Grandland
-        CarVariant("grandland-x-phev", "Grandland", "Grandland Hybrid", "auch Grandland X und Hybrid4", Powertrain.PHEV, 2020..2024,
-            usableKwh = 10.8, tankLiters = 43.0), // 13,2 kWh brutto, davon ca. 82 % nutzbar
-        CarVariant("grandland-ev", "Grandland", "Grandland Electric", "auch AWD", Powertrain.BEV, 2024..OPEN, usableKwh = 73.0),
+        CarVariant("grandland-x-phev", "Grandland", "Grandland Hybrid", "1. Generation, auch Grandland X und Hybrid4", Powertrain.PHEV,
+            2020..2024, usableKwh = 10.8, tankLiters = 43.0), // 13,2 kWh brutto, davon ca. 82 % nutzbar
+        // 2. Generation (bestellbar ab 10/2024) – Akku netto, Tank und Bestellzeiträume laut Wikipedia „Opel Grandland“
+        // (Technische Daten).
+        // Einen Diesel gibt es nicht mehr; die Leistungsstufen (136/145 PS, 195/225 PS) haben gleichen Akku und Tank.
+        CarVariant("grandland-phev", "Grandland", "Grandland Plug-in-Hybrid", "2. Generation, 1.6 Turbo", Powertrain.PHEV, 2024..OPEN,
+            usableKwh = 17.9, tankLiters = 55.0),
+        CarVariant("grandland-mhev", "Grandland", "Grandland Hybrid 48 V", "Mild-Hybrid, 1.2 Turbo", Powertrain.ICE, 2024..OPEN,
+            tankLiters = 55.0),
+        // Electric: drei Akkugrößen; 82 kWh bestellbar 10/2024–07/2025, 97 kWh ab 10/2025, AWD nur mit 73 kWh
+        CarVariant("grandland-ev", "Grandland", "Grandland Electric", "73 kWh netto, auch AWD", Powertrain.BEV, 2024..OPEN, usableKwh = 73.0),
+        CarVariant("grandland-ev-82", "Grandland", "Grandland Electric", "82 kWh netto", Powertrain.BEV, 2024..2025, usableKwh = 82.2),
+        CarVariant("grandland-ev-97", "Grandland", "Grandland Electric", "97 kWh netto, 231 PS", Powertrain.BEV, 2025..OPEN, usableKwh = 96.9),
         // Transporter und Vans
         CarVariant("vivaro-e-68", "Vivaro", "Vivaro-e", null, Powertrain.BEV, 2020..OPEN, usableKwh = 68.0),
         CarVariant("zafira-e-68", "Zafira", "Zafira-e Life", null, Powertrain.BEV, 2020..OPEN, usableKwh = 68.0),

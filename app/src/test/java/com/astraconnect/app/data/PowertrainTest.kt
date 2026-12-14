@@ -94,6 +94,35 @@ class PowertrainTest {
     }
 
     @Test
+    fun grandland_secondGenerationByYearAndSizes() {
+        fun grandland(year: Char) = "W0VZRHNS0${year}1234567"
+        assertEquals("grandland-x-phev", CarCatalog.candidates(grandland('M'), Powertrain.PHEV).preselected?.id) // 2021
+        assertNull(CarCatalog.candidates(grandland('R'), Powertrain.PHEV).preselected) // 2024: beide Generationen
+        assertEquals("grandland-phev", CarCatalog.candidates(grandland('S'), Powertrain.PHEV).preselected?.id) // 2025
+        // Eigener Akkuwert 17,9 kWh entscheidet auch im Überschneidungsjahr
+        val own = VehicleProfile.resolve(null, 17.9, null, null, grandland('R'), status(80.0, 60.0))
+        assertTrue(own.modelConfirmed)
+        assertEquals("grandland-phev", own.model?.id)
+        // Mild-Hybrid zählt als Verbrenner
+        val mhev = VehicleProfile.resolve(null, null, null, null, grandland('S'), status(null, 60.0))
+        assertEquals("grandland-mhev", mhev.model?.id)
+        assertEquals(55.0, mhev.tankLiters, 1e-9)
+    }
+
+    @Test
+    fun grandlandElectric_batterySizeDecides() {
+        val vin = "W0VZRHNS0S1234567" // 2025: alle drei Akkugrößen möglich
+        val c = CarCatalog.candidates(vin, Powertrain.BEV)
+        assertNull(c.preselected)
+        assertEquals(setOf("grandland-ev", "grandland-ev-82", "grandland-ev-97"), c.variants.map { it.id }.toSet())
+        for ((kwh, id) in listOf(73.0 to "grandland-ev", 82.2 to "grandland-ev-82", 96.9 to "grandland-ev-97")) {
+            val p = VehicleProfile.resolve(null, kwh, null, null, vin, status(80.0, null))
+            assertTrue(p.modelConfirmed)
+            assertEquals(id, p.model?.id)
+        }
+    }
+
+    @Test
     fun corsa_combustionTankDecidesVariant() {
         val vin = "VXKUPHNSZP1234567" // 2023: alle drei Verbrenner möglich
         assertNull(CarCatalog.candidates(vin, Powertrain.ICE).preselected)
