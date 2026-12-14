@@ -28,15 +28,20 @@ import org.eclipse.paho.client.mqttv3.IMqttDeliveryToken
 import org.eclipse.paho.client.mqttv3.MqttCallback
 import org.eclipse.paho.client.mqttv3.MqttClient
 import org.eclipse.paho.client.mqttv3.MqttConnectOptions
+import org.eclipse.paho.client.mqttv3.MqttException
 import org.eclipse.paho.client.mqttv3.MqttMessage
 import org.eclipse.paho.client.mqttv3.persist.MemoryPersistence
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import javax.net.ssl.SSLException
 
 /** Rückmeldung zu einem gesendeten Fernbefehl. */
 data class CommandUpdate(
@@ -193,7 +198,12 @@ class RemoteControl(
             .put("vin", p.vin)
             .put("req_parameters", p.params)
         Log.i(TAG, "$logId sende ${p.service} ${short(correlationId)} (neues Token erzwungen: $forceToken)")
-        c.publish(REQ_TOPIC + customer + p.service,MqttMessage(payload.toString().toByteArray()).apply { qos = 0; isRetained = false })
+        try {
+            c.publish(REQ_TOPIC + customer + p.service, MqttMessage(payload.toString().toByteArray()).apply { qos = 0; isRetained = false })
+        } catch (e: MqttException) {
+            Log.w(TAG, "$logId Senden fehlgeschlagen", e)
+            throw ApiException("Senden an den Opel-Fernsteuerungsdienst fehlgeschlagen: ${describeMqttError(e)}")
+        }
         scheduleIdleDisconnect()
     }
 
@@ -218,12 +228,23 @@ class RemoteControl(
             override fun deliveryComplete(token: IMqttDeliveryToken?) {}
             override fun messageArrived(topic: String, message: MqttMessage) = onMessage(topic, String(message.payload))
         })
+        // Halb aufgebaute Verbindung nicht offen liegen lassen – sie würde sonst nie geschlossen
+        fun fail(step: String, e: Exception): Nothing {
+            Log.w(TAG, "$logId $step", e)
+            runCatching { if (c.isConnected) c.disconnect(2000) }
+            runCatching { c.close() }
+            throw ApiException("$step: ${describeMqttError(e)}")
+        }
         try {
             c.connect(opts)
         } catch (e: Exception) {
-            throw ApiException("Verbindung zum Opel-Fernsteuerungsdienst fehlgeschlagen: ${e.message ?: e.javaClass.simpleName}")
+            fail("Verbindung zum Opel-Fernsteuerungsdienst fehlgeschlagen", e)
         }
-        c.subscribe("$RESP_TOPIC$customer/#", 0)
+        try {
+            c.subscribe("$RESP_TOPIC$customer/#", 0)
+        } catch (e: Exception) {
+            fail("Rückmeldungen vom Opel-Fernsteuerungsdienst nicht abonnierbar", e)
+        }
         client = c
         connectedToken = token
         c
@@ -417,6 +438,47 @@ class RemoteControl(
             }
             send()
             answer.await()
+        }
+
+        /**
+         * Verständliche Ursache eines Fehlers der MQTT-Verbindung. Paho meldet Fehler ohne eigenen Text nur als
+         * „MqttException“: Code 0 verpackt einen Netzwerk- oder TLS-Fehler (die eigentliche Ursache steht in
+         * [Throwable.cause]), Code 128 heißt „Abo vom Server abgelehnt“.
+         */
+        internal fun describeMqttError(e: Throwable): String {
+            val chain = generateSequence(e) { it.cause }.take(10).toList()
+            fun detail(t: Throwable) = t.message?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+            fun cause(t: Throwable?) = t?.let { " – ${it.javaClass.simpleName}${detail(it)}" }.orEmpty()
+            if (chain.any { it is UnknownHostException }) {
+                return "Servername $MQTT_HOST nicht auflösbar – keine Internetverbindung, oder ein DNS-Filter bzw. Werbeblocker sperrt ihn."
+            }
+            if (chain.any { it is SocketTimeoutException }) {
+                return "Zeitüberschreitung – vermutlich sperrt das Netz Port $MQTT_PORT (z. B. Gäste- oder Firmen-WLAN). " +
+                    "Über mobile Daten versuchen."
+            }
+            if (chain.any { it is ConnectException }) {
+                return "Verbindung zu Port $MQTT_PORT abgelehnt – Opel-Dienst gestört oder Port im Netz gesperrt."
+            }
+            chain.firstOrNull { it is SSLException }?.let {
+                return "TLS-Fehler${detail(it)} – Uhrzeit des Smartphones prüfen; ein VPN, Virenscanner oder Proxy kann die " +
+                    "verschlüsselte Verbindung stören."
+            }
+            val m = e as? MqttException ?: return e.message ?: e.javaClass.simpleName
+            val code = m.reasonCode
+            return when (code) {
+                MqttException.REASON_CODE_SUBSCRIBE_FAILED.toInt() ->
+                    "Vom Server abgelehnt – die gespeicherte Kunden-ID passt vermutlich nicht zum Fernsteuerungs-Token. " +
+                        "Fernsteuerung neu einrichten, mit dem Konto, unter dem das Fahrzeug läuft."
+                MqttException.REASON_CODE_FAILED_AUTHENTICATION.toInt(), MqttException.REASON_CODE_NOT_AUTHORIZED.toInt() ->
+                    "Fernsteuerungs-Token abgelehnt (Code $code) – ggf. Fernsteuerung neu einrichten."
+                MqttException.REASON_CODE_CLIENT_TIMEOUT.toInt() -> "Keine Antwort vom Server (Zeitüberschreitung)."
+                MqttException.REASON_CODE_SERVER_CONNECT_ERROR.toInt() -> "Server nicht erreichbar${cause(m.cause)}"
+                MqttException.REASON_CODE_CLIENT_NOT_CONNECTED.toInt() -> "Nicht verbunden – bitte erneut senden."
+                MqttException.REASON_CODE_CONNECTION_LOST.toInt() -> "Verbindung abgebrochen${cause(m.cause)}"
+                MqttException.REASON_CODE_CLIENT_EXCEPTION.toInt() ->
+                    m.cause?.let { "${it.javaClass.simpleName}${detail(it)}" } ?: "Unbekannter Fehler (Code 0)"
+                else -> "${m.message} (Code $code)${cause(m.cause)}"
+            }
         }
 
         private const val TAG = "RemoteControl"
