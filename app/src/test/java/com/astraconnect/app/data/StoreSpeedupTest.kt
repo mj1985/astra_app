@@ -119,7 +119,8 @@ class StoreSpeedupTest {
             if (after == null) {
                 result[t.key] = BatteryUse(before.soc, null, null, false,
                     "Noch kein Messpunkt nach dieser Fahrt – das Auto hat seinen Ladestand seitdem nicht gemeldet. " +
-                        "Der Wert erscheint, sobald es sich wieder meldet.")
+                        "Der Wert erscheint, sobald es sich wieder meldet.",
+                    socStartAt = before.at)
                 continue
             }
             windows[t.key] = Window(before, after)
@@ -145,13 +146,16 @@ class StoreSpeedupTest {
                 else 1.0 / group.size
                 result[t.key] = when {
                     socB == null || socA == null ->
-                        BatteryUse(socB, socA, null, shared, "Kein Ladestand gemeldet.")
+                        BatteryUse(socB, socA, null, shared, "Kein Ladestand gemeldet.",
+                            socStartAt = w.before.at, socEndAt = w.after.at)
                     charged ->
-                        BatteryUse(socB, socA, null, shared, "Zwischen den Messpunkten wurde geladen – nicht berechenbar.")
+                        BatteryUse(socB, socA, null, shared, "Zwischen den Messpunkten wurde geladen – nicht berechenbar.",
+                            socStartAt = w.before.at, socEndAt = w.after.at)
                     else -> BatteryUse(
                         socB, socA, ((socB - socA) / 100.0 * capacityKwh * share).coerceAtLeast(0.0), shared,
                         if (chargeStartedAtArrival) "Direkt nach der Fahrt wurde geladen – Ende = Ladestand beim Ladebeginn." else null,
                         approx = chargeStartedAtArrival,
+                        socStartAt = w.before.at, socEndAt = w.after.at,
                     )
                 }
             }

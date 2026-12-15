@@ -2,6 +2,16 @@ package com.astraconnect.app.ui
 
 import android.content.Intent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import com.astraconnect.app.data.Powertrain
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -102,6 +112,7 @@ import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.LocalGasStation
 import com.astraconnect.app.ui.theme.Ok
 import com.astraconnect.app.ui.theme.Warn
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.YearMonth
@@ -702,119 +713,69 @@ private fun place(addr: String?, p: LatLon?) =
 /** Ziel einer laufenden Fahrt – Opel meldet als Ende nur den Standort beim letzten Abruf. */
 private const val UNDERWAY = "unterwegs"
 
+/**
+ * Details einer Fahrt als Zeitstrahl: Abfahrt, die Fahrt selbst (Kennzahlen) und Ankunft, jeweils mit
+ * km-Stand, Akku und Tank. Kategorie oben als Chip mit Menü; Hinweise zur Herkunft der Werte in der Fußzeile.
+ */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun TripSheet(t: Trip, b: BatteryUse?, capacityKwh: Double, vm: AppViewModel, onDismiss: () -> Unit, onSave: (TripCategory, String) -> Unit) {
     var category by remember { mutableStateOf(t.category) }
     var note by remember { mutableStateOf(t.note) }
     var showRaw by remember { mutableStateOf(false) }
+    val pt = vm.ui.powertrain
+    val autoCategory = t.autoCategory && category == t.category
 
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )) {
-        LazyColumn(Modifier.navigationBarsPadding().padding(horizontal = 20.dp)) {
+        val route = remember(t.key, vm.ui.routeVersion) { vm.routeFor(t) }
+        val waypoints = remember(t.key, vm.ui.routeVersion) { vm.waypointsFor(t) }
+        LazyColumn(Modifier.weight(1f, fill = false).padding(horizontal = 20.dp)) {
             item {
-                Text("Fahrt vom ${t.timestamp.dateLong()}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                val route = remember(t.key, vm.ui.routeVersion) { vm.routeFor(t) }
-                val waypoints = remember(t.key, vm.ui.routeVersion) { vm.waypointsFor(t) }
-                TripMiniMap(t, vm.ui.powertrain, route?.points, waypoints, interactive = true, height = 240.dp)
-                if (waypoints.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "Punkte antippen für die Uhrzeit · mit zwei Fingern zoomen",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 4.dp),
+                        t.timestamp.dateLong(),
+                        style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
                     )
+                    Spacer(Modifier.width(8.dp))
+                    CategoryMenuChip(category, autoCategory) { category = it }
                 }
-                Spacer(Modifier.height(8.dp))
-                InfoRow(
-                    "Streckenverlauf",
-                    if (waypoints.isEmpty()) "nicht aufgezeichnet (gerade Linie)"
-                    else "${waypoints.size} Wegpunkte · ${waypoints.first().at.time()}–${waypoints.last().at.time()} Uhr",
+                Spacer(Modifier.height(12.dp))
+                TripMiniMap(t, pt, route?.points, waypoints, interactive = true, height = 200.dp)
+                Spacer(Modifier.height(16.dp))
+
+                TimelineStop(
+                    time = stopTime(t.startedAt, t.timestamp), label = "Abfahrt",
+                    pos = t.startPos, address = t.startAddress, vm = vm, first = true,
+                    pills = listOfNotNull(
+                        t.startMileage?.let { Pill(mileage(it)) },
+                        b?.socStart?.takeIf { pt.hasBattery }?.let { socPill(it, b.socStartAt, t.startedAt) },
+                        t.apiFuelLevelStart?.takeIf { pt.hasFuel }?.let { Pill("Tank ${it.pct()}") },
+                    ),
                 )
-                InfoRow("Abfahrt", t.startedAt.dateTime())
-                InfoRow("Ankunft", t.stoppedAt.dateTime())
-                InfoRow("Dauer", t.duration.pretty())
-                InfoRow("Strecke", t.distanceKm.km(1))
-                InfoRow("km-Stand Start", t.startMileage.km())
-                InfoRow("km-Stand Ende", t.endMileage.km())
-                InfoRow("Start", listOfNotNull(vm.placeName(t.startPos), place(t.startAddress, t.startPos)).joinToString(" – "))
-                InfoRow("Ziel", if (t.done) listOfNotNull(vm.placeName(t.endPos), place(t.endAddress, t.endPos)).joinToString(" – ") else UNDERWAY)
-                InfoRow("Quelle", t.source.label)
-                if (t.isMerged) InfoRow("Zusammengeführt", "aus ${t.partKeys.size} Fahrten")
-                vm.tripCost(t)?.let { InfoRow("Energiekosten (geschätzt)", it.money()) }
-                if (t.fuelLiters != null || t.avgFuel != null || t.fuelRejected) {
-                    HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                    Text("Kraftstoff", fontWeight = FontWeight.SemiBold)
-                    InfoRow("Verbrauch gesamt", (if (t.fuelEstimated) "≈ " else "") + t.fuelLiters.num(2, "l"))
-                    t.avgFuel?.let { InfoRow("Ø pro 100 km", it.num(1, "l")) }
-                    if (t.apiFuelLevelStart != null || t.apiFuelLevelEnd != null) {
-                        InfoRow("Tankstand", "${t.apiFuelLevelStart.pct()} → ${t.apiFuelLevelEnd.pct()}")
-                    }
-                    if (t.fuelRejected) {
-                        Text(
-                            if (t.isMerged) "Bei mindestens einer Teilfahrt passte der Kraftstoffwert von Opel nicht zum Tankstand " +
-                                "und wurde ersetzt (myOpel-Wert oder Schätzung aus dem Tankstand) bzw. verworfen."
-                            else "Opel meldete ${t.apiFuelRaw?.let { it / 100 }.num(2, "l")} – " +
-                                (if (t.fuelLevelDrop == null) "mehr als ein voller Tank" else "das passt nicht zum Tankstand") +
-                                ", der Wert wurde verworfen. " +
-                                when {
-                                    t.myopFuelLiters != null -> "Angezeigt ist der Wert aus dem myOpel-Export."
-                                    t.fuelEstimated -> "Geschätzt aus der Abnahme des Tankstands × ${vm.ui.tankLiters.num(0, "l")} Tankinhalt."
-                                    t.fuelLevelDrop == null -> "Ohne Tankstand lässt sich nichts schätzen – Verbrauch unbekannt."
-                                    else -> "Der Tankstand hat sich nicht messbar verändert – Verbrauch unbekannt."
-                                },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Warn,
-                        )
-                    }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Text("Akku-Verbrauch (berechnet)", fontWeight = FontWeight.SemiBold)
-                if (b == null) {
-                    t.socEnd?.let { InfoRow("Ladestand bei Ankunft (myOpel)", it.pct()) }
-                        ?: Text("Keine Daten.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    InfoRow("Ladestand Start", b.socStart.pct())
-                    InfoRow("Ladestand Ende", b.socEnd.pct())
-                    b.kwh?.let { kwh ->
-                        InfoRow("Verbrauch", (if (b.estimated) "≈ " else "") + kwh.num(2, "kWh"))
-                        b.per100km(t.distanceKm)?.let { InfoRow("Ø pro 100 km", it.num(1, "kWh")) }
-                    }
-                    val hint = b.note ?: if (b.shared)
-                        "Mehrere Fahrten lagen zwischen denselben Messpunkten – der Verbrauch wurde nach Strecke aufgeteilt."
-                    else null
-                    Text(
-                        listOfNotNull(hint, "Grundlage: ${capacityKwh.num(1, "kWh")} nutzbare Kapazität.").joinToString(" "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                if (t.electricKwh != null || t.avgElectric != null) {
-                    InfoRow("Stromverbrauch", t.electricKwh.num(2, "kWh"))
-                    t.avgElectric?.let { InfoRow("Ø Strom", it.num(1, "kWh/100 km")) }
-                }
-                HorizontalDivider(Modifier.padding(vertical = 12.dp))
-                Text("Kategorie", fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TripCategory.entries.forEach { c ->
-                        FilterChip(selected = category == c, onClick = { category = c }, label = { Text(c.label) })
-                    }
-                }
-                Spacer(Modifier.height(8.dp))
+                TimelineSegment { TripFigures(t, b, pt, vm) }
+                TimelineStop(
+                    time = stopTime(t.stoppedAt, t.timestamp), label = if (t.done) "Ankunft" else "Letzter Abruf",
+                    pos = t.endPos, address = t.endAddress, vm = vm, first = false, underway = !t.done,
+                    pills = listOfNotNull(
+                        t.endMileage?.let { Pill(mileage(it)) },
+                        // Ohne Messpunkt danach: Ladestand bei Ankunft aus dem myOpel-Export (ohne Messzeit, gilt für die Ankunft)
+                        if (!pt.hasBattery) null
+                        else b?.socEnd?.let { socPill(it, b.socEndAt, t.stoppedAt, highlight = true) }
+                            ?: t.socEnd?.let { Pill("Akku ${it.pct()}", highlight = true) },
+                        (t.apiFuelLevelEnd ?: t.fuelLevelEnd)?.takeIf { pt.hasFuel }?.let { Pill("Tank ${it.pct()}") },
+                    ),
+                )
+
+                Spacer(Modifier.height(16.dp))
                 OutlinedTextField(
                     value = note, onValueChange = { note = it },
                     label = { Text("Zweck / Geschäftspartner / Notiz") },
                     modifier = Modifier.fillMaxWidth(), minLines = 2,
                 )
-                if (t.autoCategory && category == t.category) {
-                    Text(
-                        "Automatisch über eine Ortsregel zugeordnet. Speichern macht die Kategorie zur festen Angabe.",
-                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
                 Spacer(Modifier.height(12.dp))
                 // Zusammenführen (Umparken, kurzer Stopp) bzw. wieder trennen
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -824,12 +785,7 @@ private fun TripSheet(t: Trip, b: BatteryUse?, capacityKwh: Double, vm: AppViewM
                     if (t.isMerged) {
                         OutlinedButton(onClick = { vm.splitTrip(t.key); onDismiss() }) { Text("Wieder trennen") }
                     }
-                }
-                Spacer(Modifier.height(4.dp))
-                Row {
                     TextButton(onClick = { showRaw = !showRaw }) { Text(if (showRaw) "Rohdaten ausblenden" else "Rohdaten anzeigen") }
-                    Spacer(Modifier.weight(1f))
-                    Button(onClick = { onSave(category, note.trim()) }) { Text("Speichern") }
                 }
                 if (showRaw) {
                     Box(Modifier.horizontalScroll(rememberScrollState())) {
@@ -842,8 +798,267 @@ private fun TripSheet(t: Trip, b: BatteryUse?, capacityKwh: Double, vm: AppViewM
                         }
                     }
                 }
-                Spacer(Modifier.height(24.dp))
+
+                HorizontalDivider(Modifier.padding(top = 12.dp, bottom = 10.dp))
+                val footnotes = buildList {
+                    add("Quelle: ${t.source.label}" + if (t.isMerged) " · aus ${t.partKeys.size} Fahrten zusammengeführt" else "")
+                    if (autoCategory) add("Kategorie automatisch über eine Ortsregel zugeordnet. Speichern macht sie zur festen Angabe.")
+                    add(
+                        if (waypoints.isEmpty()) "Streckenverlauf nicht aufgezeichnet – die Karte zeigt eine gerade Linie."
+                        else "Streckenverlauf: ${waypoints.size} Wegpunkte, ${waypoints.first().at.time()}–${waypoints.last().at.time()} Uhr. " +
+                            "Punkte in der Karte antippen für die Uhrzeit, mit zwei Fingern zoomen."
+                    )
+                    // Ist der Akku-Verbrauch nicht berechenbar, steht der Grund direkt unter den Kacheln ([TripFigures])
+                    if (pt.hasBattery && b?.kwh != null) {
+                        (b.note ?: if (b.shared) "Mehrere Fahrten lagen zwischen denselben Messpunkten – der Akku-Verbrauch wurde nach Strecke aufgeteilt." else null)
+                            ?.let { add(it) }
+                        add("Akku-Verbrauch berechnet aus ${capacityKwh.num(1, "kWh")} nutzbarer Kapazität.")
+                        if (t.electricKwh != null) {
+                            add("Opel meldet ${t.electricKwh.num(2, "kWh")}" + (t.avgElectric?.let { " · ${it.num(1, "kWh/100 km")}" } ?: "") + ".")
+                        }
+                    }
+                }
+                footnotes.forEach {
+                    Text(
+                        it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
             }
         }
+        HorizontalDivider()
+        Button(
+            onClick = { onSave(category, note.trim()) },
+            modifier = Modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 12.dp).fillMaxWidth().height(48.dp),
+        ) { Text("Speichern") }
+    }
+}
+
+/** Kategorie als farbiger Chip (gelb = nicht zugeordnet, grün = zugeordnet); Tippen öffnet die Auswahl. */
+@Composable
+private fun CategoryMenuChip(category: TripCategory, auto: Boolean, onPick: (TripCategory) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val color = if (category == TripCategory.UNSET) Warn else Ok
+    Box {
+        Surface(onClick = { open = true }, shape = RoundedCornerShape(50), color = color.copy(alpha = 0.16f)) {
+            Row(Modifier.height(36.dp).padding(start = 12.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    category.label + if (auto) " · auto" else "",
+                    color = color, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold,
+                )
+                Icon(Icons.Filled.ArrowDropDown, "Kategorie ändern", tint = color)
+            }
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            TripCategory.entries.forEach { c ->
+                DropdownMenuItem(
+                    text = { Text(c.label) },
+                    onClick = { onPick(c); open = false },
+                    trailingIcon = if (c == category) {
+                        { Icon(Icons.Filled.Check, null) }
+                    } else null,
+                )
+            }
+        }
+    }
+}
+
+/** Kurzangabe unter einem Halt im Zeitstrahl, z. B. „km 37.041“ oder „Akku 30 %“. */
+private class Pill(val text: String, val highlight: Boolean = false)
+
+private fun mileage(km: Double) = "km " + String.format(Locale.GERMANY, "%,.0f", km)
+
+/** So nah an Abfahrt bzw. Ankunft gilt ein Akku-Messpunkt als Ladestand in diesem Moment. */
+private val SOC_NEAR: Duration = Duration.ofMinutes(20)
+
+private val dayAndTime = DateTimeFormatter.ofPattern("dd.MM., HH:mm").withZone(ZoneId.systemDefault())
+
+/**
+ * Ladestand an einem Halt. Liegt der Messpunkt weiter davon entfernt (das Auto meldet sich nur ab und zu, oder es
+ * lagen weitere Fahrten bzw. ein Ladevorgang dazwischen), steht die Messzeit dabei – sonst läse man ihn als Wert
+ * bei Abfahrt bzw. Ankunft.
+ */
+private fun socPill(soc: Double, measuredAt: Instant?, stopAt: Instant?, highlight: Boolean = false): Pill {
+    if (measuredAt == null || stopAt == null || Duration.between(measuredAt, stopAt).abs() <= SOC_NEAR) {
+        return Pill("Akku ${soc.pct()}", highlight)
+    }
+    val zone = ZoneId.systemDefault()
+    val sameDay = measuredAt.atZone(zone).toLocalDate() == stopAt.atZone(zone).toLocalDate()
+    return Pill("Akku ${soc.pct()} · gemessen " + if (sameDay) measuredAt.time() else dayAndTime.format(measuredAt))
+}
+
+/** Uhrzeit eines Halts; liegt er an einem anderen Tag als die Fahrt (über Mitternacht), mit Datum. */
+private fun stopTime(at: Instant?, tripDay: Instant?): String {
+    if (at == null || tripDay == null) return at.time()
+    val zone = ZoneId.systemDefault()
+    return if (at.atZone(zone).toLocalDate() != tripDay.atZone(zone).toLocalDate()) at.dateTime() else at.time()
+}
+
+private val TimelineColumn = 16.dp
+private val TimelineGap = 12.dp
+private val TimelineDot = 14.dp
+private val TimelineDotTop = 4.dp
+
+/** Abfahrt ([first]) oder Ankunft im Zeitstrahl: Punkt links, daneben Uhrzeit, Ort und [pills]. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TimelineStop(
+    time: String, label: String, pos: LatLon?, address: String?, vm: AppViewModel,
+    first: Boolean, pills: List<Pill>, underway: Boolean = false,
+) {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    val dot = MaterialTheme.colorScheme.primary
+    val name = if (underway) null else vm.placeName(pos)
+    val title = if (underway) UNDERWAY else name ?: place(address, pos)
+    val subtitle = if (underway || name == null) null else place(address, pos)
+    Row(
+        Modifier.fillMaxWidth().drawBehind {
+            val x = TimelineColumn.toPx() / 2
+            val w = 2.dp.toPx()
+            // Linie zum nächsten Abschnitt: bei der Abfahrt ab dem Punkt nach unten, bei der Ankunft von oben bis zum Punkt
+            if (first) drawLine(line, Offset(x, (TimelineDotTop + TimelineDot / 2).toPx()), Offset(x, size.height), w)
+            else drawLine(line, Offset(x, 0f), Offset(x, TimelineDotTop.toPx()), w)
+        },
+    ) {
+        Box(Modifier.width(TimelineColumn).padding(top = TimelineDotTop), contentAlignment = Alignment.TopCenter) {
+            if (first) Box(Modifier.size(TimelineDot).clip(CircleShape).background(dot))
+            else Box(Modifier.size(TimelineDot).border(2.dp, dot, CircleShape))
+        }
+        Spacer(Modifier.width(TimelineGap))
+        Column(Modifier.weight(1f).padding(bottom = if (first) 14.dp else 0.dp)) {
+            Row {
+                Text(time, Modifier.alignByBaseline(), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    label.uppercase(Locale.GERMANY), Modifier.alignByBaseline(),
+                    style = MaterialTheme.typography.labelSmall, letterSpacing = 0.8.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            subtitle?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (pills.isNotEmpty()) {
+                FlowRow(
+                    Modifier.padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    pills.forEach { p ->
+                        Text(
+                            p.text,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (p.highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Abschnitt zwischen Abfahrt und Ankunft: durchgehende Linie links, [content] daneben. */
+@Composable
+private fun TimelineSegment(content: @Composable () -> Unit) {
+    val line = MaterialTheme.colorScheme.outlineVariant
+    Row(
+        Modifier.fillMaxWidth().drawBehind {
+            val x = TimelineColumn.toPx() / 2
+            drawLine(line, Offset(x, 0f), Offset(x, size.height), 2.dp.toPx())
+        },
+    ) {
+        Spacer(Modifier.width(TimelineColumn + TimelineGap))
+        Box(Modifier.weight(1f).padding(bottom = 14.dp)) { content() }
+    }
+}
+
+/** Kennzahlen der Fahrt als 2×2-Kacheln, darunter beim Plug-in-Hybrid der Kraftstoff. */
+@Composable
+private fun TripFigures(t: Trip, b: BatteryUse?, pt: Powertrain, vm: AppViewModel) {
+    val per100 = { v: Double? -> v?.let { "${it.num(1)}/100 km" } }
+    val (energy, energyLabel) = when {
+        pt.hasBattery && b?.kwh != null ->
+            (if (b.estimated) "≈ " else "") + b.kwh.num(2, "kWh") to listOfNotNull("Akku", per100(b.per100km(t.distanceKm))).joinToString(" · ")
+        pt.hasBattery && t.electricKwh != null ->
+            t.electricKwh.num(2, "kWh") to listOfNotNull("Strom", per100(t.avgElectric)).joinToString(" · ")
+        pt.hasBattery -> "–" to "Akku"
+        else -> (if (t.fuelEstimated) "≈ " else "") + t.fuelLiters.num(2, "l") to
+            listOfNotNull("Kraftstoff", per100(t.avgFuel)).joinToString(" · ")
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile(t.distanceKm.km(1), "Strecke", Modifier.weight(1f), MaterialTheme.colorScheme.primary)
+            StatTile(t.duration.pretty(), "Dauer", Modifier.weight(1f))
+        }
+        // Ohne berechneten Akku-Verbrauch fehlt der Stromanteil – dann lieber „–“ als zu niedrige Kosten (z. B. 0,00 €)
+        val powerUnknown = pt.hasBattery && b?.kwh == null
+        Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            StatTile(energy, energyLabel, Modifier.weight(1f))
+            StatTile(if (powerUnknown) "–" else vm.tripCost(t).money(), "Energiekosten ≈", Modifier.weight(1f))
+        }
+        if (powerUnknown) {
+            Text(
+                listOfNotNull(
+                    b?.note ?: "Akku-Verbrauch: keine Daten.",
+                    t.electricKwh?.let { "Angezeigt ist der Wert, den Opel meldet." },
+                    "Ohne berechneten Akku-Verbrauch bleiben die Energiekosten offen.",
+                ).joinToString(" "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        // Beim Plug-in-Hybrid zusätzlich der Kraftstoff (beim Verbrenner steht er schon in der Kachel)
+        if (pt.hasBattery && pt.hasFuel && t.fuelLiters != null) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (t.fuelLiters > 0.005) {
+                    Icon(Icons.Filled.LocalGasStation, null, tint = Warn, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "Kraftstoff " + (if (t.fuelEstimated) "≈ " else "") + t.fuelLiters.num(2, "l") +
+                            (t.avgFuel?.let { " · ${it.num(1, "l/100 km")}" } ?: ""),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    StatusChip("rein elektrisch", Ok)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Kraftstoff ${t.fuelLiters.num(2, "l")}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
+        }
+        if (pt.hasFuel && t.fuelRejected) {
+            Text(
+                if (t.isMerged) "Bei mindestens einer Teilfahrt passte der Kraftstoffwert von Opel nicht zum Tankstand " +
+                    "und wurde ersetzt (myOpel-Wert oder Schätzung aus dem Tankstand) bzw. verworfen."
+                else "Opel meldete ${t.apiFuelRaw?.let { it / 100 }.num(2, "l")} – " +
+                    (if (t.fuelLevelDrop == null) "mehr als ein voller Tank" else "das passt nicht zum Tankstand") +
+                    ", der Wert wurde verworfen. " +
+                    when {
+                        t.myopFuelLiters != null -> "Angezeigt ist der Wert aus dem myOpel-Export."
+                        t.fuelEstimated -> "Geschätzt aus der Abnahme des Tankstands × ${vm.ui.tankLiters.num(0, "l")} Tankinhalt."
+                        t.fuelLevelDrop == null -> "Ohne Tankstand lässt sich nichts schätzen – Verbrauch unbekannt."
+                        else -> "Der Tankstand hat sich nicht messbar verändert – Verbrauch unbekannt."
+                    },
+                style = MaterialTheme.typography.bodySmall,
+                color = Warn,
+            )
+        }
+    }
+}
+
+@Composable
+private fun StatTile(value: String, label: String, modifier: Modifier, valueColor: Color = Color.Unspecified) {
+    Column(
+        modifier.fillMaxHeight()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = valueColor)
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
