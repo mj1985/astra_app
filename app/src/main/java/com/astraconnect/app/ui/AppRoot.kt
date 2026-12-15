@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Route
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -139,6 +141,10 @@ private fun MainScreen(vm: AppViewModel) {
         if (drawer.isOpen) scope.launch { drawer.close() } else dest = Dest.OVERVIEW
     }
 
+    // Neue Fahrten: Zahl an „Fahrten“, bis das Fahrtenbuch zu sehen war (auch für Fahrten, die dort dazukommen)
+    val newTrips = remember(ui.trips, ui.tripsSeenUntil) { ui.newTripCount }
+    LaunchedEffect(dest, ui.trips) { if (dest == Dest.TRIPS) vm.markTripsSeen() }
+
     ModalNavigationDrawer(
         drawerState = drawer,
         // Auf der Karte gehören waagrechte Gesten (Verschieben, Zoomen mit zwei Fingern) der Karte – das Menü
@@ -161,6 +167,9 @@ private fun MainScreen(vm: AppViewModel) {
                         NavigationDrawerItem(
                             label = { Text(d.title) },
                             icon = { Icon(d.icon, null) },
+                            badge = if (d == Dest.TRIPS && newTrips > 0) {
+                                { Text("$newTrips neu", color = MaterialTheme.colorScheme.primary) }
+                            } else null,
                             selected = d == dest,
                             onClick = { dest = d; scope.launch { drawer.close() } },
                             modifier = Modifier.padding(horizontal = 12.dp),
@@ -202,7 +211,14 @@ private fun MainScreen(vm: AppViewModel) {
                         NavigationBarItem(
                             selected = d == dest,
                             onClick = { dest = d },
-                            icon = { Icon(d.icon, null) },
+                            icon = {
+                                val n = if (d == Dest.TRIPS) newTrips else 0
+                                if (n > 0) {
+                                    BadgedBox(badge = { Badge { Text(if (n > 99) "99+" else "$n") } }) {
+                                        Icon(d.icon, if (n == 1) "1 neue Fahrt" else "$n neue Fahrten")
+                                    }
+                                } else Icon(d.icon, null)
+                            },
                             label = { Text(d.short, maxLines = 1) },
                         )
                     }

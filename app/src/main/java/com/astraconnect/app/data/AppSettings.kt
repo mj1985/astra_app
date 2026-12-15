@@ -123,6 +123,14 @@ class VehicleSettings(context: Context, val vehicleId: String) {
         }.apply()
     }
 
+    /**
+     * Beginn der neuesten Fahrt, die im Fahrtenbuch zu sehen war. Spätere Fahrten gelten als neu (Zahl an „Fahrten“).
+     * null = noch nie gesetzt.
+     */
+    var tripsSeenUntil: Instant?
+        get() = prefs.getLong("trips_seen_until", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+        set(v) = prefs.edit().apply { if (v == null) remove("trips_seen_until") else putLong("trips_seen_until", v.toEpochMilli()) }.apply()
+
     /** Kilometerstand im zuletzt abgerufenen Status ([cachedStatus]); null = unbekannt. */
     val cachedMileageKm: Double?
         get() = cachedStatus?.let { runCatching { VehicleStatus.parse(it).mileageKm }.getOrNull() }

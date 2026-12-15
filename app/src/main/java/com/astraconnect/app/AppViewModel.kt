@@ -104,6 +104,8 @@ data class UiState(
     val tripsFailed: Boolean = false,
     /** Wann die Fahrten zuletzt vom Server abgerufen wurden (App oder Hintergrund-Job), siehe [VehicleSettings.tripsSyncedAt]. */
     val tripsSyncedAt: Instant? = null,
+    /** Fahrten, die danach beginnen, sind neu, siehe [VehicleSettings.tripsSeenUntil] und [newTripCount]. */
+    val tripsSeenUntil: Instant? = null,
     /** Wird erhöht, wenn neue Standorte aufgezeichnet wurden (Karten neu zeichnen). */
     val routeVersion: Int = 0,
     // Akku-Verbrauch
@@ -155,6 +157,10 @@ data class UiState(
         get() = Garage.displayName(vehicle, profile.model)
     val capacityKwh: Double get() = profile.capacityKwh
     val tankLiters: Double get() = profile.tankLiters
+
+    /** Fahrten, die seit dem letzten Blick ins Fahrtenbuch dazugekommen sind. */
+    val newTripCount: Int
+        get() = tripsSeenUntil?.let { seen -> trips.count { it.timestamp?.isAfter(seen) == true } } ?: 0
 
     /** Wartung aus API und eigenem Termin zusammengeführt (eigener Termin hat Vorrang). */
     val maintenance: MaintenanceInfo
@@ -367,13 +373,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             rawMaintenance = m?.toString(2),
             chargeLimit = vs.chargeLimit,
             tripsSyncedAt = vs.tripsSyncedAt,
+            tripsSeenUntil = vs.tripsSeenUntil,
             maintDueDate = vs.maintenanceDueDate,
             maintDueMileage = vs.maintenanceDueMileage,
         )
         return withStatus.copy(profile = resolveProfile(withStatus.vehicle, withStatus.status))
     }
 
-    private class StoredData(val trips: List<Trip>, val fuel: List<FuelEntry>, val charges: List<ChargeEntry>)
+    private class StoredData(
+        val trips: List<Trip>, val fuel: List<FuelEntry>, val charges: List<ChargeEntry>, val seenUntil: Instant,
+    )
 
     private var storedJob: Job? = null
 
@@ -390,11 +399,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 // Standorte gleich mit einlesen, sonst täte es die Karte beim ersten Öffnen auf dem Main-Thread
                 Stores.track(app, id).preload()
                 val book = Stores.costs(app, id)
-                StoredData(Stores.trips(app, id).load(), book.fuel(), book.charges())
+                val trips = Stores.trips(app, id).load()
+                // Beim ersten Mal gilt alles Vorhandene als gesehen, sonst stünde an „Fahrten“ die Zahl aller Fahrten
+                val settings = VehicleSettings(app, id)
+                val seen = settings.tripsSeenUntil
+                    ?: (trips.mapNotNull { it.timestamp }.maxOrNull() ?: Instant.now()).also { settings.tripsSeenUntil = it }
+                StoredData(trips, book.fuel(), book.charges(), seen)
             }
             if (vid != id) return@launch
             ui = ui.copy(
-                trips = data.trips, fuelEntries = data.fuel, chargeEntries = data.charges,
+                trips = data.trips, fuelEntries = data.fuel, chargeEntries = data.charges, tripsSeenUntil = data.seenUntil,
                 routeVersion = ui.routeVersion + 1,
             )
             recomputeBattery()
@@ -425,6 +439,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     // ------------------------------------------------------------------ Fahrtenbuch
+
+    /** Das Fahrtenbuch ist zu sehen: Die Fahrten darin zählen nicht mehr als neu. */
+    fun markTripsSeen() {
+        val newest = ui.trips.mapNotNull { it.timestamp }.maxOrNull() ?: return
+        val seen = ui.tripsSeenUntil
+        if (seen != null && !newest.isAfter(seen)) return
+        vehicleSettings.tripsSeenUntil = newest
+        ui = ui.copy(tripsSeenUntil = newest)
+    }
 
     fun syncTrips(full: Boolean = false) = viewModelScope.launch {
         val vehicleId = ui.vehicle?.id ?: run {
