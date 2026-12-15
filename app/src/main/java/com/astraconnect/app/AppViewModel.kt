@@ -651,7 +651,12 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Modell des gewählten Fahrzeugs: eine [CarVariant.id] oder [CarCatalog.OTHER] (Werte selbst eintragen). */
     fun setModel(id: String) {
-        vehicleSettings.modelId = id
+        val vs = vehicleSettings
+        vs.modelId = id
+        // Modell mit anderer Antriebsart gewählt (z. B. Combo-e bei „Verbrenner“): Die eigene Antriebsart passt nicht
+        // mehr – wieder automatisch, dann gelten Fahrzeugdaten bzw. das Modell
+        val modelPt = CarCatalog.byId(id)?.powertrain
+        if (modelPt != null && vs.powertrainManual.let { it != null && it != modelPt }) vs.powertrainManual = null
         updateProfile()
     }
 

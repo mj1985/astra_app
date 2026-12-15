@@ -96,7 +96,11 @@ object CarCatalog {
         // Transporter und Vans
         CarVariant("vivaro-e-68", "Vivaro", "Vivaro-e", null, Powertrain.BEV, 2020..OPEN, usableKwh = 68.0),
         CarVariant("zafira-e-68", "Zafira", "Zafira-e Life", null, Powertrain.BEV, 2020..OPEN, usableKwh = 68.0),
+        // Combo E (ab 2018, hier ab 2021) – Zeiträume laut Wikipedia „Opel Combo“, Tank laut Opel. Zum Akku des Combo-e
+        // widersprechen sich Preisliste und Konfigurator von Opel; bis zur Klärung bleiben 50 kWh.
         CarVariant("combo-e-50", "Combo", "Combo-e", "Cargo und Life", Powertrain.BEV, 2021..OPEN, usableKwh = 50.0),
+        CarVariant("combo-12", "Combo", "Combo 1.2", "Benziner, Cargo und Life", Powertrain.ICE, 2021..OPEN, tankLiters = 60.0),
+        CarVariant("combo-15d", "Combo", "Combo 1.5 Diesel", "Cargo und Life", Powertrain.ICE, 2021..OPEN, tankLiters = 50.0),
     )
 
     /** Baureihe nach VIN-Anfang; längere Präfixe zuerst, falls sich welche überschneiden. */
@@ -137,10 +141,13 @@ object CarCatalog {
         val year = modelYear(vin)
         val samePowertrain = VARIANTS.filter { powertrain == null || it.powertrain == powertrain }
         val ofFamily = samePowertrain.filter { it.family == family }
+        // Baureihe laut VIN bekannt, aber nicht mit dieser Antriebsart im Katalog (z. B. Combo nur als Elektroauto):
+        // deren Modelle trotzdem zuerst anbieten – die Antriebsart ist dann vermutlich falsch eingestellt
+        val familyOtherPowertrain = if (family != null && ofFamily.isEmpty()) VARIANTS.filter { it.family == family } else emptyList()
         val pool = ofFamily.ifEmpty { samePowertrain }
         val fitting = if (year == null) pool else pool.filter { year in it.years }
-        val variants = fitting + (pool - fitting.toSet())
-        if (ofFamily.isEmpty()) return Candidates(variants, null)
+        val variants = familyOtherPowertrain + fitting + (pool - fitting.toSet())
+        if (ofFamily.isEmpty()) return Candidates(variants, null, familyOtherPowertrain = familyOtherPowertrain)
 
         val kwh = ownKwh.takeIf { powertrain?.hasBattery != false }
         val tank = ownTank.takeIf { powertrain?.hasFuel != false }
@@ -156,11 +163,26 @@ object CarCatalog {
     /**
      * Auswahl für ein Fahrzeug. [certain]: die selbst eingetragenen Werte passen genau zu [preselected] – dann
      * muss niemand mehr fragen. [ownValuesFitNone]: eigene Werte vorhanden, aber kein Modell hat sie.
+     * [familyOtherPowertrain]: Modelle der Baureihe laut VIN, die es nur mit anderer Antriebsart gibt (stehen auch
+     * vorn in [variants]); leer, wenn die Baureihe zur Antriebsart passt oder unbekannt ist.
      */
     data class Candidates(
         val variants: List<CarVariant>,
         val preselected: CarVariant?,
         val certain: Boolean = false,
         val ownValuesFitNone: Boolean = false,
-    )
+        val familyOtherPowertrain: List<CarVariant> = emptyList(),
+    ) {
+        /**
+         * Hinweis, wenn die Baureihe laut VIN nicht zur Antriebsart passt, z. B. „Laut VIN ein Combo – den gibt es in
+         * der Liste nur als Elektroauto. Stimmt die Antriebsart?“ Nur sinnvoll bei selbst gewählter Antriebsart
+         * ([VehicleProfile.familyHint]) – sonst fehlt schlicht das Modell im Katalog.
+         */
+        val familyHint: String?
+            get() {
+                val family = familyOtherPowertrain.firstOrNull()?.family ?: return null
+                val kinds = familyOtherPowertrain.map { it.powertrain.label }.distinct().joinToString(" oder ")
+                return "Laut VIN ein $family – den gibt es in der Liste nur als $kinds. Stimmt die Antriebsart?"
+            }
+    }
 }

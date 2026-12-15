@@ -112,6 +112,7 @@ fun VehicleSettings(vm: AppViewModel) {
         InfoRow("Quelle", profile.source.label)
         Spacer(Modifier.height(8.dp))
         Text("Modell wählen", fontWeight = FontWeight.SemiBold)
+        profile.familyHint?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Warn) }
         ModelOptions(options, chosenId) { vm.setModel(it) }
         Text(
             "Bestimmt Akku- und Tankgröße. Angeboten werden die Modelle, die zu VIN und Antriebsart passen.",
@@ -127,6 +128,10 @@ fun VehicleSettings(vm: AppViewModel) {
                 RadioButton(selected = manualPt == option, onClick = { vm.setPowertrain(option) })
                 Text(option?.label ?: "Automatisch erkennen")
             }
+        }
+        profile.powertrainHint?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Warn)
+            TextButton(onClick = { vm.setPowertrain(null) }) { Text("Automatisch erkennen") }
         }
         Text(
             "Bestimmt, welche Bereiche die App zeigt: „Laden“ und Klima nur mit Antriebsbatterie, „Tanken“ nur mit Tank. " +

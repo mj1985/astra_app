@@ -25,6 +25,7 @@ import com.astraconnect.app.AppViewModel
 import com.astraconnect.app.data.CarCatalog
 import com.astraconnect.app.data.CarVariant
 import com.astraconnect.app.data.VehicleProfile
+import com.astraconnect.app.ui.theme.Warn
 
 /** Kurzangaben einer Variante für die Auswahl, z. B. „Facelift · 55,4 kWh nutzbar · ab 2026“. */
 fun CarVariant.summary(): String = listOfNotNull(
@@ -97,6 +98,9 @@ fun ModelChoiceCard(vm: AppViewModel, onNavigate: (Dest) -> Unit) {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        profile.familyHint?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = Warn, modifier = Modifier.padding(top = 4.dp))
+        }
         Spacer(Modifier.height(8.dp))
         ModelOptions(candidates.variants, choice) { choice = it }
         Spacer(Modifier.height(8.dp))

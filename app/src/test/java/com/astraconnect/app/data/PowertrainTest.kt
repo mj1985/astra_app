@@ -3,6 +3,7 @@ package com.astraconnect.app.data
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -140,6 +141,60 @@ class PowertrainTest {
         val p = VehicleProfile.resolve(null, null, null, null, mhev('S'), status(null, 60.0))
         assertEquals("frontera", p.model?.id)
         assertEquals(44.0, p.tankLiters, 1e-9)
+    }
+
+    @Test
+    fun combo_tankDecidesCombustionVariant_electricPreselected() {
+        val vin = "W0VEBZKX0S1234567"
+        assertEquals(setOf("combo-12", "combo-15d"), CarCatalog.candidates(vin, Powertrain.ICE).variants.take(2).map { it.id }.toSet())
+        assertEquals("combo-15d", VehicleProfile.resolve(null, null, 50.0, null, vin, status(null, 60.0)).model?.id)
+        assertEquals("combo-12", VehicleProfile.resolve(null, null, 60.0, null, vin, status(null, 60.0)).model?.id)
+        assertEquals("combo-e-50", CarCatalog.candidates(vin, Powertrain.BEV).preselected?.id)
+        // Fall aus der Praxis: Combo-e, Antriebsart von Hand auf „Verbrenner“ – die Fahrzeugdaten widersprechen
+        val wrong = VehicleProfile.resolve(Powertrain.ICE, null, null, null, vin, status(80.0, null))
+        assertTrue(wrong.powertrainHint!!.contains("spricht für ein Elektroauto"))
+        assertNull(wrong.familyHint) // den Combo gibt es auch als Verbrenner
+    }
+
+    @Test
+    fun familyWithoutChosenPowertrain_offeredFirstWithHint() {
+        // Den Corsa gibt es nicht als Plug-in-Hybrid
+        val corsa = "VXKUPHNSZS1234567"
+        val c = CarCatalog.candidates(corsa, Powertrain.PHEV)
+        assertEquals(c.familyOtherPowertrain, c.variants.take(c.familyOtherPowertrain.size))
+        assertTrue(c.familyOtherPowertrain.all { it.family == "Corsa" })
+        assertEquals(
+            "Laut VIN ein Corsa – den gibt es in der Liste nur als Elektroauto oder Verbrenner / Mild-Hybrid. Stimmt die Antriebsart?",
+            c.familyHint,
+        )
+        // Den Vivaro nur als Elektroauto
+        val vivaro = "VXEV1ZKX0S1234567"
+        assertEquals("Laut VIN ein Vivaro – den gibt es in der Liste nur als Elektroauto. Stimmt die Antriebsart?",
+            CarCatalog.candidates(vivaro, Powertrain.ICE).familyHint)
+        // Angezeigt nur bei selbst gewählter Antriebsart; erkannt aus den Fahrzeugdaten stimmt sie, dann fehlt nur das Modell
+        assertNotNull(VehicleProfile.resolve(Powertrain.ICE, null, null, null, vivaro, null).familyHint)
+        assertNull(VehicleProfile.resolve(null, null, null, null, vivaro, status(null, 60.0)).familyHint)
+        // Passende Antriebsart oder unbekannte Baureihe: kein Hinweis
+        assertNull(CarCatalog.candidates(vivaro, Powertrain.BEV).familyHint)
+        assertNull(CarCatalog.candidates("XXXXXXXXXS1234567", Powertrain.ICE).familyHint)
+    }
+
+    @Test
+    fun manualPowertrain_contradictingStatus_isHinted() {
+        val vin = "W0VEBZKX0S1234567"
+        // Nur Akkustand gemeldet, „Verbrenner“ eingestellt
+        val ice = VehicleProfile.resolve(Powertrain.ICE, null, null, null, vin, status(80.0, null))
+        assertTrue(ice.manualContradictsStatus)
+        assertTrue(ice.powertrainHint!!.contains("spricht für ein Elektroauto"))
+        // Nur Tankstand gemeldet, „Elektroauto“ eingestellt
+        val bev = VehicleProfile.resolve(Powertrain.BEV, null, null, null, vin, status(null, 60.0))
+        assertTrue(bev.powertrainHint!!.contains("spricht für einen Verbrenner"))
+        // Beides gemeldet (erkannt als Plug-in-Hybrid): Erkennung kann danebenliegen – kein Hinweis
+        assertNull(VehicleProfile.resolve(Powertrain.ICE, null, null, null, vin, status(80.0, 60.0)).powertrainHint)
+        // Passend, automatisch oder ohne Daten: kein Hinweis
+        assertNull(VehicleProfile.resolve(Powertrain.BEV, null, null, null, vin, status(80.0, null)).powertrainHint)
+        assertNull(VehicleProfile.resolve(null, null, null, null, vin, status(80.0, null)).powertrainHint)
+        assertNull(VehicleProfile.resolve(Powertrain.ICE, null, null, null, vin, null).powertrainHint)
     }
 
     @Test

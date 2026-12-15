@@ -52,7 +52,36 @@ data class VehicleProfile(
     /** Tankinhalt in Litern (0 ohne Tank). */
     val tankLiters: Double,
     val tankManual: Boolean,
+    /** Antriebsart laut Fahrzeugdaten ([Powertrain.fromStatus]), auch wenn eine eigene Wahl gilt; null = keine Daten. */
+    val detectedPowertrain: Powertrain? = null,
 ) {
+    /**
+     * Die eigene Antriebsart widerspricht den Fahrzeugdaten eindeutig: Sie melden nur einen Akkustand und eingestellt
+     * ist „Verbrenner“, oder nur einen Tankstand und eingestellt ist „Elektroauto“. Meldet das Auto beides (erkannt als
+     * Plug-in-Hybrid), gibt es keinen Hinweis – dann kann die Erkennung selbst danebenliegen.
+     */
+    val manualContradictsStatus: Boolean
+        get() = source == ProfileSource.MANUAL && detectedPowertrain != null && detectedPowertrain != powertrain &&
+            Powertrain.PHEV != detectedPowertrain && Powertrain.PHEV != powertrain
+
+    /**
+     * Hinweis, dass die Baureihe laut VIN nicht zur selbst gewählten Antriebsart passt ([CarCatalog.Candidates.familyHint]).
+     * Bei erkannter Antriebsart nicht: Dann stimmt sie, und das Modell fehlt nur im Katalog.
+     */
+    val familyHint: String? get() = candidates.familyHint.takeIf { source == ProfileSource.MANUAL }
+
+    /** Hinweis zu [manualContradictsStatus]; null ohne Widerspruch. */
+    val powertrainHint: String?
+        get() = when {
+            !manualContradictsStatus -> null
+            detectedPowertrain == Powertrain.BEV ->
+                "Die Fahrzeugdaten melden einen Akku-, aber keinen Tankstand – das spricht für ein Elektroauto, " +
+                    "nicht für „${powertrain.label}“."
+            else ->
+                "Die Fahrzeugdaten melden einen Tank-, aber keinen Akkustand – das spricht für einen Verbrenner, " +
+                    "nicht für „${powertrain.label}“."
+        }
+
     companion object {
         const val DEFAULT_PHEV_KWH = 10.2
         const val DEFAULT_BEV_KWH = 50.0
@@ -101,6 +130,7 @@ data class VehicleProfile(
                 pt, source, model, decided || inferred, inferred, candidates,
                 capacity, pt.hasBattery && manualCapacity != null,
                 tank, pt.hasFuel && manualTank != null,
+                detected,
             )
         }
 
