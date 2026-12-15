@@ -910,8 +910,13 @@ private fun TimelineStop(
     val line = MaterialTheme.colorScheme.outlineVariant
     val dot = MaterialTheme.colorScheme.primary
     val name = if (underway) null else vm.placeName(pos)
-    val title = if (underway) UNDERWAY else name ?: place(address, pos)
-    val subtitle = if (underway || name == null) null else place(address, pos)
+    // Ohne gespeicherten Ort: Straße fett, Postleitzahl und Ort darunter (statt der ganzen Adresse in Fett)
+    val (title, subtitle) = when {
+        underway -> UNDERWAY to null
+        name != null -> name to place(address, pos)
+        address != null && ", " in address -> address.substringBefore(", ") to address.substringAfter(", ")
+        else -> place(address, pos) to null
+    }
     Row(
         Modifier.fillMaxWidth().drawBehind {
             val x = TimelineColumn.toPx() / 2
@@ -921,9 +926,10 @@ private fun TimelineStop(
             else drawLine(line, Offset(x, 0f), Offset(x, TimelineDotTop.toPx()), w)
         },
     ) {
+        // Wie in der Karte: Start als Ring, Ziel als gefüllter Punkt
         Box(Modifier.width(TimelineColumn).padding(top = TimelineDotTop), contentAlignment = Alignment.TopCenter) {
-            if (first) Box(Modifier.size(TimelineDot).clip(CircleShape).background(dot))
-            else Box(Modifier.size(TimelineDot).border(2.dp, dot, CircleShape))
+            if (first) Box(Modifier.size(TimelineDot).border(2.dp, dot, CircleShape))
+            else Box(Modifier.size(TimelineDot).clip(CircleShape).background(dot))
         }
         Spacer(Modifier.width(TimelineGap))
         Column(Modifier.weight(1f).padding(bottom = if (first) 14.dp else 0.dp)) {
@@ -996,17 +1002,25 @@ private fun TripFigures(t: Trip, b: BatteryUse?, pt: Powertrain, vm: AppViewMode
             StatTile(t.duration.pretty(), "Dauer", Modifier.weight(1f))
         }
         // Ohne berechneten Akku-Verbrauch fehlt der Stromanteil – dann lieber „–“ als zu niedrige Kosten (z. B. 0,00 €)
+        // Bei getanktem Kraftstoff dann nur dessen Kosten, ausdrücklich so benannt.
         val powerUnknown = pt.hasBattery && b?.kwh == null
+        val cost = vm.tripCost(t)
+        val fuelOnly = powerUnknown && cost != null && cost >= 0.005
         Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             StatTile(energy, energyLabel, Modifier.weight(1f))
-            StatTile(if (powerUnknown) "–" else vm.tripCost(t).money(), "Energiekosten ≈", Modifier.weight(1f))
+            StatTile(
+                if (powerUnknown && !fuelOnly) "–" else cost.money(),
+                if (fuelOnly) "Kraftstoffkosten ≈" else "Energiekosten ≈",
+                Modifier.weight(1f),
+            )
         }
         if (powerUnknown) {
             Text(
                 listOfNotNull(
                     b?.note ?: "Akku-Verbrauch: keine Daten.",
                     t.electricKwh?.let { "Angezeigt ist der Wert, den Opel meldet." },
-                    "Ohne berechneten Akku-Verbrauch bleiben die Energiekosten offen.",
+                    if (fuelOnly) "Die Kosten enthalten daher nur den Kraftstoff."
+                    else "Ohne berechneten Akku-Verbrauch bleiben die Energiekosten offen.",
                 ).joinToString(" "),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

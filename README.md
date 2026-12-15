@@ -15,7 +15,7 @@ nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
   <img src="docs/screenshots/fernsteuerung.png" width="260" alt="Fernsteuerung mit Verriegeln, Vorklimatisierung, Laden und Ladelimit">
   <img src="docs/screenshots/laden.png" width="260" alt="Ladebuch mit Kosten je Ort und Ladestand der letzten 7 Tage">
   <img src="docs/screenshots/fahrtenbuch.png" width="260" alt="Fahrtenbuch mit Zusammenfassung, Filtern und einer Fahrt mit Kosten und Akku-Verbrauch">
-  <img src="docs/screenshots/fahrt.png" width="260" alt="Details einer Fahrt mit Karte, Strecke, Kilometerstand und Verbrauch">
+  <img src="docs/screenshots/fahrt.png" width="260" alt="Details einer Fahrt: Karte mit Wegpunkten, Zeitstrahl von Abfahrt bis Ankunft mit Kilometerstand, Strecke, Dauer und Kosten">
   <img src="docs/screenshots/statistik.png" width="260" alt="Statistik mit Kennzahlen, Energiekosten und Kilometern pro Monat">
 </p>
 
