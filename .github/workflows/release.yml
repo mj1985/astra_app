@@ -67,6 +67,12 @@ jobs:
               exit 1
             fi
           done
+          # Ohne diese Capability findet die Uhr das Handy nicht („Handy offline“) – Resource-Shrinking darf sie nicht entfernen
+          AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)aapt2"
+          if ! "$AAPT2" dump resources "$APK" | grep -q "array/android_wear_capabilities"; then
+            echo "::error::android_wear_capabilities fehlt in $APK"
+            exit 1
+          fi
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK=$APK" >> "$GITHUB_ENV"
           echo "WEAR_APK=$WEAR_APK" >> "$GITHUB_ENV"

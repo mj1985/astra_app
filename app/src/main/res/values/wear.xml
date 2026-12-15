@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources xmlns:tools="http://schemas.android.com/tools" tools:keep="@array/android_wear_capabilities">
-    <!-- Damit die Uhr-App das Handy mit BlitzLink findet (WearContract.CAPABILITY_PHONE) -->
+<resources>
+    <!-- Damit die Uhr-App das Handy mit BlitzLink findet (WearContract.CAPABILITY_PHONE).
+         Liest nur Play Services, nicht der Code – im Release-Build hält res/raw/keep.xml sie fest. -->
     <string-array name="android_wear_capabilities" translatable="false">
         <item>blitzlink_phone</item>
     </string-array>
