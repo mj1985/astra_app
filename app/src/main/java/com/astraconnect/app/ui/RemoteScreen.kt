@@ -1,5 +1,7 @@
 package com.astraconnect.app.ui
 
+import android.content.Intent
+import android.provider.Settings
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -152,14 +154,15 @@ private fun RemoteSetup(vm: AppViewModel) {
 private fun RemoteControls(vm: AppViewModel) {
     val ui = vm.ui
     val s = ui.status
-    var confirmUnlock by remember { mutableStateOf(false) }
+    var needsScreenLock by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     val deviceAuth = rememberDeviceAuth()
     val ctx = LocalContext.current
-    // Entriegeln nur nach Fingerabdruck/Geräte-PIN. Ohne Displaysperre bleibt nur der Bestätigungsdialog.
+    // Entriegeln nur nach Fingerabdruck/Geräte-PIN. Ohne Displaysperre ist Entriegeln gesperrt,
+    // sonst könnte jeder mit dem Handy in der Hand das Auto öffnen.
     fun requestUnlock() {
         if (!deviceAuth.available) {
-            confirmUnlock = true
+            needsScreenLock = true
             return
         }
         deviceAuth.authenticate(
@@ -236,18 +239,25 @@ private fun RemoteControls(vm: AppViewModel) {
         }
     }
 
-    if (confirmUnlock) {
+    if (needsScreenLock) {
         AlertDialog(
-            onDismissRequest = { confirmUnlock = false },
-            title = { Text("Fahrzeug entriegeln?") },
+            onDismissRequest = { needsScreenLock = false },
+            title = { Text("Displaysperre nötig") },
             text = {
                 Text(
-                    "Das Auto wird aus der Ferne aufgeschlossen.\n\nHinweis: Auf diesem Handy ist keine Displaysperre " +
-                        "eingerichtet. Mit Displaysperre fragt die App vor dem Entriegeln Fingerabdruck oder Geräte-PIN ab."
+                    "Auf diesem Handy ist keine Displaysperre eingerichtet. Entriegeln aus der Ferne geht nur mit " +
+                        "Displaysperre (PIN, Muster oder Passwort): Die App fragt dann vor jedem Entriegeln " +
+                        "Fingerabdruck oder Geräte-PIN ab.\n\nVerriegeln und alle anderen Befehle funktionieren weiterhin."
                 )
             },
-            confirmButton = { TextButton(onClick = { confirmUnlock = false; vm.unlock() }) { Text("Entriegeln") } },
-            dismissButton = { TextButton(onClick = { confirmUnlock = false }) { Text("Abbrechen") } },
+            confirmButton = {
+                TextButton(onClick = {
+                    needsScreenLock = false
+                    runCatching { ctx.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS)) }
+                        .recoverCatching { ctx.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                }) { Text("Einstellungen öffnen") }
+            },
+            dismissButton = { TextButton(onClick = { needsScreenLock = false }) { Text("Schließen") } },
         )
     }
     if (confirmReset) {

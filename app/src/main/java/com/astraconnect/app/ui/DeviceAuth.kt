@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 /**
  * Bestätigung per Fingerabdruck/Gesicht oder Geräte-PIN vor sicherheitskritischen Fernbefehlen
  * (z. B. Entriegeln). Schützt davor, dass jemand mit dem entsperrten Handy das Auto öffnet.
+ * Ohne Displaysperre ([available] = false) gibt es keine Prüfung, Entriegeln ist dann gesperrt.
  *
  *  - ab Android 10: System-Dialog (BiometricPrompt) mit Geräte-PIN als Alternative
  *  - Android 8/9:   Abfrage der Displaysperre (PIN/Muster/Passwort) über den Keyguard
