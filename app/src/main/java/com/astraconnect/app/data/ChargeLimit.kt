@@ -264,6 +264,15 @@ object ChargeLimit {
         }
     }
 
+    /**
+     * Der Nutzer hat eine neue Startzeit programmiert. Hatte die App die Startzeit verlegt, gilt die gemerkte
+     * ursprüngliche nicht mehr – sonst stellte die App später sie statt der neuen wieder her. Naht die neue Startzeit
+     * bei vollem Akku, verlegt die App sie wie gewohnt.
+     */
+    suspend fun startTimeChanged(ctx: Context, vehicleId: String) = mutex.withLock {
+        VehicleSettings(ctx, vehicleId).prefs.edit().remove(K_ORIG).remove(K_POSTPONED).remove(K_RESTORE_TRY).commit()
+    }
+
     /** Fahrzeug, um das es gerade geht, mit seinen Einstellungen. */
     private class Car(val id: String, val prefs: SharedPreferences)
 

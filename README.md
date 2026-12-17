@@ -23,6 +23,8 @@ nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
 
 - **Übersicht:** Akku, Tank, Reichweite, Türen/Fenster, Verriegelung, Ladestatus, Wartung, 12-V-Batterie, Standort
 - **Fernsteuerung:** Verriegeln, Vorklimatisierung, Laden starten/pausieren, Hupe, Lichtsignal, Status holen
+- **Klima-Programme und Ladestart:** die vier Wochenprogramme der Vorklimatisierung („Bereit um“, Wochentage) und die
+  Startzeit des verzögerten Ladens ändern
 - **Ladelimit:** die App pausiert das Laden bei einem einstellbaren Akkustand – für Autos ohne eigenes Limit
 - **Wecken beim Laden:** auf Wunsch weckt die App das Auto beim Laden alle 12, 20, 30 oder 60 Minuten für einen frischen Akkustand
 - **Fahrtenbuch:** Fahrten mit Kategorie und Notiz, automatische Zuordnung über Orte & Regeln,

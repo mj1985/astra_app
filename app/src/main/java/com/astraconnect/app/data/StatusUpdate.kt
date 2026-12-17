@@ -29,10 +29,12 @@ object StatusUpdate {
         json: JSONObject,
         maintenance: JSONObject? = VehicleSettings(ctx, vehicleId).cachedMaintenance,
     ): Result {
-        val status = VehicleStatus.parse(json, maintenance)
+        // Mit den Änderungen, die das Auto bestätigt hat, der Server aber noch nicht meldet ([PendingChanges]) –
+        // das Ladelimit entscheidet sonst mit der alten Startzeit
+        val cached = VehicleSettings(ctx, vehicleId).cacheStatus(json, maintenance)
+        val status = VehicleStatus.parse(cached, maintenance)
         Stores.energy(ctx, vehicleId).record(status)
         val newPosition = Stores.track(ctx, vehicleId).record(status)
-        VehicleSettings(ctx, vehicleId).cacheStatus(json, maintenance)
         TripFollow.onStatus(ctx, status)
         Notifier.check(ctx, vehicleId, status)
         return Result(status, newPosition)

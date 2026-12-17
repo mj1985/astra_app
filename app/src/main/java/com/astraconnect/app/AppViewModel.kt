@@ -18,6 +18,7 @@ import com.astraconnect.app.data.ChargeLimit
 import com.astraconnect.app.data.ChargeLimitPrefs
 import com.astraconnect.app.data.ChargeEntry
 import com.astraconnect.app.data.ChargeRow
+import com.astraconnect.app.data.ClimateProgram
 import com.astraconnect.app.data.CostModel
 import com.astraconnect.app.data.FuelEntry
 import com.astraconnect.app.data.FuelRow
@@ -26,6 +27,7 @@ import com.astraconnect.app.data.EnergySnapshot
 import com.astraconnect.app.data.History
 import com.astraconnect.app.data.Notifier
 import com.astraconnect.app.data.NotifyPrefs
+import com.astraconnect.app.data.PendingChanges
 import com.astraconnect.app.data.Place
 import com.astraconnect.app.data.PlaceBook
 import com.astraconnect.app.data.Prices
@@ -181,6 +183,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val settings = AppSettings(app)
     private val backup = Backup(app)
     private val wakeups = ArrayDeque<Long>()
+    /** Was nach der Erfolgsmeldung eines Befehls (Korrelations-ID) noch zu tun ist – nur auf dem Main-Thread. */
+    private val onCommandSuccess = mutableMapOf<String, () -> Unit>()
 
     // Daten des gewählten Fahrzeugs – folgen beim Umschalten automatisch (Quelle: „vehicle_id“, siehe Garage)
     private val vid: String get() = Garage.selectedId(getApplication())
@@ -223,6 +227,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 ui = ui.copy(commands = ui.commands.map {
                     if (it.id == u.correlationId) it.copy(status = u.label, final = u.final, success = u.success) else it
                 })
+                if (u.final) onCommandSuccess.remove(u.correlationId)?.takeIf { u.success }?.invoke()
                 if (u.success) launch { delay(10_000); refresh() }
             }
         }
@@ -866,16 +871,67 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         RemoteCommand.preconditioning(on, currentStatusJson()),
     )
 
-    private fun command(name: String, c: RemoteCommand) = command(name, c.service, c.params)
+    /**
+     * Klima-Programme speichern. Bestätigt das Auto, gelten sie bis zum nächsten Stand vom Server als gespeichert
+     * ([PendingChanges]) – sonst schickten Klima-Befehle bis dahin die alten mit.
+     */
+    fun saveClimatePrograms(programs: List<ClimateProgram>) {
+        val id = vid
+        val sentAt = Instant.now()
+        command(SAVE_CLIMATE_PROGRAMS, RemoteCommand.climatePrograms(programs)) {
+            afterConfirmed(id) { it.setPendingClimate(PendingChanges.Climate(programs, sentAt)) }
+        }
+    }
+
+    /** Letztes Speichern der Klima-Programme in dieser Sitzung (für die Anzeige in der Karte); null = keins. */
+    val lastClimateSave: CommandEntry? get() = ui.commands.firstOrNull { it.name == SAVE_CLIMATE_PROGRAMS }
+
+    private fun command(name: String, c: RemoteCommand, onSuccess: (() -> Unit)? = null) =
+        command(name, c.service, c.params, onSuccess)
 
     /** Startzeit für verzögertes Laden aus dem Status (sonst 22:00). */
     val chargeStartTime: Pair<Int, Int>
         get() = RemoteControl.ptTime(ui.status?.charging?.nextDelayedTime) ?: (22 to 0)
 
+    /**
+     * Vom Nutzer programmierte Startzeit; null = unbekannt. Hat das Ladelimit sie verlegt, die ursprüngliche –
+     * die stellt die App wieder her.
+     */
+    val programmedChargeStart: Pair<Int, Int>?
+        get() = chargeLimitState().originalStart ?: RemoteControl.ptTime(ui.status?.charging?.nextDelayedTime)
+
     fun charging(start: Boolean) = command(
         if (start) "Laden starten" else "Laden pausieren",
         RemoteCommand.charging(start, ui.status?.charging?.nextDelayedTime),
     )
+
+    /** Neue Startzeit fürs verzögerte Laden. Das Auto lädt danach erst ab dieser Uhrzeit (lädt es gerade: pausiert). */
+    fun setChargeStartTime(hour: Int, minute: Int) {
+        val id = vid
+        val sentAt = Instant.now()
+        command("Ladestart auf ${ChargeLimit.hm(hour to minute)} Uhr", RemoteCommand.delayedChargeAt(hour, minute)) {
+            afterConfirmed(id) {
+                it.setPendingChargeStart(PendingChanges.ChargeStart(hour, minute, sentAt))
+                // Wartet ggf. auf eine laufende Prüfung des Ladelimits
+                ChargeLimit.startTimeChanged(getApplication(), id)
+            }
+        }
+    }
+
+    /**
+     * Das Auto hat eine Einstellung bestätigt: [store] vermerkt sie für das Fahrzeug [id] (im Hintergrund), danach
+     * zeigen Anzeige, Widgets und Uhr den neuen Stand.
+     */
+    private fun afterConfirmed(id: String, store: suspend (VehicleSettings) -> Unit) = viewModelScope.launch {
+        val app = getApplication<Application>()
+        val vs = VehicleSettings(app, id)
+        val status = withContext(Dispatchers.IO) {
+            store(vs)
+            vs.cachedStatus?.let { runCatching { VehicleStatus.parse(it, vs.cachedMaintenance) }.getOrNull() }
+        }
+        if (vid == id && status != null) ui = ui.copy(status = status)
+        Widgets.updateAll(app)
+    }
 
     fun wakeUp() {
         val now = System.currentTimeMillis()
@@ -890,7 +946,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun currentStatusJson(): JSONObject? = vehicleSettings.cachedStatus
 
-    private fun command(name: String, service: String, params: JSONObject) {
+    private fun command(name: String, service: String, params: JSONObject, onSuccess: (() -> Unit)? = null) {
         val vin = ui.vehicle?.vin ?: run {
             ui = ui.copy(error = "Kein Fahrzeug geladen.")
             return
@@ -898,11 +954,13 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         // Eintrag vor dem Senden anlegen: Eine schnelle Rückmeldung des Servers fände ihn sonst noch nicht
         // und ginge verloren – der Befehl bliebe dann bei „Gesendet …“ stehen
         val id = RemoteControl.newCommandId()
+        onSuccess?.let { onCommandSuccess[id] = it }
         ui = ui.copy(
             remoteBusy = true,
             commands = listOf(CommandEntry(id, name, Instant.now(), "Gesendet …", false, false)) + ui.commands.take(19),
         )
         fun notSent(reason: String?) {
+            onCommandSuccess.remove(id)
             ui = ui.copy(commands = ui.commands.map {
                 if (it.id == id) it.copy(status = "Nicht gesendet: $reason", final = true, success = false) else it
             })
@@ -1045,5 +1103,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private companion object {
         /** So alt darf der letzte Abruf sein, bevor die App beim Zurückkehren neu abruft. */
         const val FOREGROUND_REFRESH_MS = 2 * 60_000L
+
+        /** Name des Befehls in „Letzte Befehle“ – daran erkennt die Karte ihr letztes Speichern. */
+        const val SAVE_CLIMATE_PROGRAMS = "Klima-Programme speichern"
     }
 }

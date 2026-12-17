@@ -140,7 +140,12 @@ data class VehicleStatus(
     val preconditioning: String?,
     val alerts: List<String>,
     val engineTemps: EngineTemps? = null,
+    /** Die vier Plätze für Klima-Programme ([ClimatePrograms]). */
+    val climatePrograms: List<ClimateProgram> = emptyList(),
 ) {
+    /** Vorklimatisierung läuft gerade – dann lassen sich die Programme nicht ändern (wie in MyOpel). */
+    val preconditioningRunning get() = preconditioning.equals("Enabled", true)
+
     val totalRangeKm: Double?
         get() = if (electricRangeKm == null && fuelRangeKm == null) null
         else (electricRangeKm ?: 0.0) + (fuelRangeKm ?: 0.0)
@@ -270,6 +275,7 @@ data class VehicleStatus(
                 ),
                 alerts = alerts,
                 engineTemps = EngineTemps.parse(json),
+                climatePrograms = ClimatePrograms.fromStatus(json),
             )
         }
     }

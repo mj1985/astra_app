@@ -82,12 +82,26 @@ data class RemoteCommand(val service: String, val params: JSONObject) {
         /** Auto wecken, damit es einen frischen Status an Opel meldet. */
         fun wakeUp() = RemoteCommand("/VehCharge/state", JSONObject().put("action", "state"))
 
-        /** [status] = zuletzt abgerufener Status, damit gespeicherte Programme erhalten bleiben. */
+        /**
+         * Vorklimatisierung starten bzw. stoppen. Der Befehl überschreibt immer alle vier Programme – daher die aus
+         * [status] (zuletzt abgerufener Status) mitschicken, sonst wären sie gelöscht.
+         */
         fun preconditioning(on: Boolean, status: JSONObject?) = RemoteCommand(
             "/ThermalPrecond",
             JSONObject()
                 .put("asap", if (on) "activate" else "deactivate")
-                .put("programs", RemoteControl.preconditioningPrograms(status)),
+                .put("programs", ClimatePrograms.request(ClimatePrograms.fromStatus(status))),
+        )
+
+        /**
+         * Klima-Programme speichern. Wie in der MyOpel-App mit „deactivate“: Das geht nur, solange keine
+         * Vorklimatisierung läuft.
+         */
+        fun climatePrograms(programs: List<ClimateProgram>) = RemoteCommand(
+            "/ThermalPrecond",
+            JSONObject()
+                .put("asap", "deactivate")
+                .put("programs", ClimatePrograms.request(programs)),
         )
     }
 }
@@ -498,28 +512,6 @@ class RemoteControl(
         private const val K_MQTT_REFRESH = "mqtt_refresh"
         private const val K_MQTT_EXPIRES = "mqtt_expires"
         private const val K_MQTT_REFRESH_EXPIRES = "mqtt_refresh_expires"
-
-        /** Vorklimatisierungs-Programme aus dem Status übernehmen (sonst würden sie überschrieben). */
-        fun preconditioningPrograms(status: JSONObject?): JSONObject {
-            val programs = JSONObject()
-            for (i in 1..4) programs.put("program$i", JSONObject().put("day", JSONArray(List(7) { 0 })).put("hour", 34).put("minute", 7).put("on", 0))
-            val list = status.pathObj("preconditioning", "airConditioning")?.optJSONArray("programs")
-                ?: status.pathObj("preconditionning", "airConditioning")?.optJSONArray("programs")
-            list.objects().forEach { p ->
-                val days = p.optJSONObject("occurence")?.optJSONArray("day").strings()
-                val (h, m) = ptTime(p.optString("start")) ?: return@forEach
-                val slot = p.optInt("slot", 0).takeIf { it in 1..4 } ?: return@forEach
-                if (days.isEmpty()) return@forEach
-                programs.put(
-                    "program$slot",
-                    JSONObject()
-                        .put("day", JSONArray(listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").map { if (it in days) 1 else 0 }))
-                        .put("hour", h).put("minute", m)
-                        .put("on", if (p.optBoolean("enabled")) 1 else 0)
-                )
-            }
-            return programs
-        }
 
         /** "PT22H30M" → (22, 30) */
         fun ptTime(s: String?): Pair<Int, Int>? {

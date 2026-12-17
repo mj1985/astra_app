@@ -87,16 +87,50 @@ class VehicleSettings(context: Context, val vehicleId: String) {
         get() = if (prefs.contains("maint_due_km")) prefs.getFloat("maint_due_km", 0f).toDouble() else null
         set(v) = prefs.edit().apply { if (v == null) remove("maint_due_km") else putFloat("maint_due_km", v.toFloat()) }.apply()
 
-    /** Zuletzt abgerufener Status (Rohdaten der API). */
+    /**
+     * Zuletzt abgerufener Status (Rohdaten der API) – mit Änderungen, die das Auto bestätigt hat, der Server aber
+     * noch nicht meldet ([PendingChanges]).
+     */
     val cachedStatus: JSONObject? get() = prefs.getString("cache_status", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
     val cachedMaintenance: JSONObject? get() = prefs.getString("cache_maint", null)?.let { runCatching { JSONObject(it) }.getOrNull() }
 
-    fun cacheStatus(status: JSONObject, maintenance: JSONObject? = cachedMaintenance) {
-        prefs.edit().putString("cache_status", status.toString()).putString("cache_maint", maintenance?.toString()).apply()
+    /**
+     * Frisch abgerufenen Status [status] speichern. Noch ausstehende Änderungen werden eingetragen, angekommene
+     * vergessen. Liefert den gespeicherten Status.
+     */
+    fun cacheStatus(status: JSONObject, maintenance: JSONObject? = cachedMaintenance, now: Instant = Instant.now()): JSONObject =
+        synchronized(LOCK) {
+            val r = storePending(status, now, fromServer = true)
+            prefs.edit().putString("cache_maint", maintenance?.toString()).apply()
+            r
+        }
+
+    /** Startzeit fürs verzögerte Laden, die das Auto bestätigt hat; trägt sie in den gespeicherten Status ein. */
+    fun setPendingChargeStart(p: PendingChanges.ChargeStart) = synchronized(LOCK) {
+        prefs.edit().putString(K_PENDING_CHARGE, PendingChanges.encode(p)).apply()
+        cachedStatus?.let { storePending(it, Instant.now(), fromServer = false) }
+    }
+
+    /** Klima-Programme, die das Auto bestätigt hat; trägt sie in den gespeicherten Status ein. */
+    fun setPendingClimate(p: PendingChanges.Climate) = synchronized(LOCK) {
+        prefs.edit().putString(K_PENDING_CLIMATE, PendingChanges.encode(p)).apply()
+        cachedStatus?.let { storePending(it, Instant.now(), fromServer = false) }
+    }
+
+    private fun storePending(status: JSONObject, now: Instant, fromServer: Boolean): JSONObject {
+        val charge = PendingChanges.decodeChargeStart(prefs.getString(K_PENDING_CHARGE, null))
+        val climate = PendingChanges.decodeClimate(prefs.getString(K_PENDING_CLIMATE, null))
+        val r = PendingChanges.apply(status, charge, climate, now, fromServer)
+        prefs.edit().apply {
+            putString("cache_status", r.status.toString())
+            if (r.chargeStart == null) remove(K_PENDING_CHARGE)
+            if (r.climate == null) remove(K_PENDING_CLIMATE)
+        }.apply()
+        return r.status
     }
 
     fun clearCache() {
-        prefs.edit().remove("cache_status").remove("cache_maint").apply()
+        prefs.edit().remove("cache_status").remove("cache_maint").remove(K_PENDING_CHARGE).remove(K_PENDING_CLIMATE).apply()
     }
 
     /**
@@ -162,6 +196,17 @@ class VehicleSettings(context: Context, val vehicleId: String) {
                 ChargeLimitPrefs.wakeEvery(o.optInt("charge_wake_every", 0)),
             )
         }
+    }
+
+    private companion object {
+        const val K_PENDING_CHARGE = "pending_charge_start"
+        const val K_PENDING_CLIMATE = "pending_climate"
+
+        /**
+         * App, Hintergrund-Job und Widget speichern den Status aus verschiedenen Threads. Lesen, Eintragen und
+         * Speichern der ausstehenden Änderungen darf sich nicht überschneiden, sonst ginge eine neue verloren.
+         */
+        val LOCK = Any()
     }
 }
 

@@ -3,6 +3,7 @@ package com.astraconnect.app.ui
 import android.content.Intent
 import android.provider.Settings
 import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,7 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -34,6 +37,7 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PauseCircle
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.ThermostatAuto
@@ -42,6 +46,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +61,8 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -74,9 +81,13 @@ import com.astraconnect.app.AppViewModel
 import com.astraconnect.app.CommandEntry
 import com.astraconnect.app.data.ChargeLimit
 import com.astraconnect.app.data.ChargeLimitPrefs
+import com.astraconnect.app.data.ClimateProgram
+import com.astraconnect.app.data.ClimatePrograms
 import com.astraconnect.app.data.RemoteControl
 import com.astraconnect.app.ui.theme.Bad
 import com.astraconnect.app.ui.theme.Ok
+import java.time.DayOfWeek
+import java.time.Instant
 import kotlin.math.roundToInt
 
 @Composable
@@ -173,7 +184,6 @@ private fun RemoteControls(vm: AppViewModel) {
         )
     }
     val enabled = !ui.remoteBusy
-    val (h, m) = vm.chargeStartTime
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
@@ -197,6 +207,7 @@ private fun RemoteControls(vm: AppViewModel) {
                 }
             }
         }
+        if (ui.powertrain.hasRemoteClimate) item { ClimateProgramsCard(vm, enabled) }
         if (ui.powertrain.hasBattery) item {
             SectionCard("Laden") {
                 s?.charging?.let { InfoRow("Status", it.statusLabel) }
@@ -204,12 +215,7 @@ private fun RemoteControls(vm: AppViewModel) {
                     ActionTile("Sofort laden", Icons.Filled.EvStation, enabled) { vm.charging(true) }
                     ActionTile("Pausieren", Icons.Filled.PauseCircle, enabled) { vm.charging(false) }
                 }
-                Text(
-                    "„Pausieren“ verschiebt das Laden auf die programmierte Startzeit ${"%02d:%02d".format(h, m)} Uhr.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
+                ChargeStartSetting(vm, enabled)
                 ChargeWakeSetting(vm)
             }
         }
@@ -304,6 +310,219 @@ private fun CommandRow(c: CommandEntry) {
         }
         Text(c.sentAt.time(), style = MaterialTheme.typography.bodySmall)
     }
+}
+
+/** Startzeit fürs verzögerte Laden: anzeigen und ändern. */
+@Composable
+private fun ChargeStartSetting(vm: AppViewModel, enabled: Boolean) {
+    var picking by remember { mutableStateOf(false) }
+    val start = vm.programmedChargeStart
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text("Ladestart", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(start?.let { "${ChargeLimit.hm(it)} Uhr" } ?: "unbekannt", fontWeight = FontWeight.Medium)
+        }
+        OutlinedButton(onClick = { picking = true }, enabled = enabled) { Text("Ändern") }
+    }
+    Text(
+        "„Pausieren“ verschiebt das Laden auf den Ladestart. Eine neue Startzeit schickt die App sofort ans Auto.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 4.dp),
+    )
+    if (picking) {
+        ChargeStartDialog(
+            initial = start ?: vm.chargeStartTime,
+            charging = vm.ui.status?.charging?.isCharging == true,
+            onDismiss = { picking = false },
+            onConfirm = { hour, minute ->
+                picking = false
+                vm.setChargeStartTime(hour, minute)
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ChargeStartDialog(initial: Pair<Int, Int>, charging: Boolean, onDismiss: () -> Unit, onConfirm: (Int, Int) -> Unit) {
+    val time = rememberTimePickerState(initialHour = initial.first, initialMinute = initial.second, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Ladestart") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), horizontalAlignment = Alignment.CenterHorizontally) {
+                TimePicker(time)
+                Text(
+                    buildString {
+                        append("Das Auto lädt danach erst ab dieser Uhrzeit.")
+                        if (charging) append(" Die laufende Ladung pausiert bis dahin.")
+                        append(" „Sofort laden“ startet das Laden jederzeit.")
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onConfirm(time.hour, time.minute) }) { Text("Senden") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Abbrechen") } },
+    )
+}
+
+/**
+ * Die vier Klima-Programme des Autos. Änderungen sammelt die Karte und schickt sie erst mit „Speichern“ – das Auto
+ * nimmt immer alle vier auf einmal.
+ */
+@Composable
+private fun ClimateProgramsCard(vm: AppViewModel, enabled: Boolean) {
+    val s = vm.ui.status
+    val saved = s?.climatePrograms?.takeIf { it.size == ClimatePrograms.SLOTS }
+        ?: List(ClimatePrograms.SLOTS) { ClimateProgram.empty(it + 1) }
+    // Neuer Stand vom Auto → Entwurf neu; gleicher Stand (z. B. Abruf im Hintergrund) lässt Änderungen stehen
+    var draft by remember(saved) { mutableStateOf(saved) }
+    var editing by remember { mutableStateOf<ClimateProgram?>(null) }
+    val changed = !ClimatePrograms.same(draft, saved)
+    val running = s?.preconditioningRunning == true
+    // Bis das Auto antwortet, nicht noch einmal senden (höchstens 3 Minuten, wie „Befehl läuft“)
+    val lastSave = vm.lastClimateSave
+    val saving = lastSave != null && !lastSave.final && Instant.now().epochSecond - lastSave.sentAt.epochSecond < 180
+    fun replace(p: ClimateProgram) {
+        draft = draft.map { if (it.slot == p.slot) p else it }
+    }
+
+    SectionCard("Klima-Programme", Icons.Filled.Schedule) {
+        if (s == null) {
+            // Ohne Status wären alle Plätze leer – Speichern löschte dann Programme im Auto, die die App nie gesehen hat
+            Text("Noch kein Fahrzeugstatus geladen.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            return@SectionCard
+        }
+        draft.forEach { p ->
+            ClimateProgramRow(p, onClick = { editing = p }, onToggle = { replace(p.copy(enabled = it)) })
+        }
+        if (changed) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                OutlinedButton(onClick = { draft = saved }, modifier = Modifier.weight(1f)) { Text("Verwerfen") }
+                Button(
+                    onClick = { vm.saveClimatePrograms(draft) },
+                    enabled = enabled && !running && !saving,
+                    modifier = Modifier.weight(1f),
+                ) { Text(if (saving) "Wird gesendet …" else "Speichern") }
+            }
+        }
+        // Rückmeldung zum letzten Speichern hier zeigen, nicht nur unten bei „Letzte Befehle“
+        if (lastSave != null && (saving || (lastSave.final && !lastSave.success))) {
+            Text(
+                "Letztes Speichern: ${lastSave.status}",
+                color = if (saving) MaterialTheme.colorScheme.primary else Bad,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        if (running) {
+            Text(
+                "Die Vorklimatisierung läuft – solange lassen sich die Programme nicht speichern (wie in MyOpel).",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        Text(
+            "Das Auto ist an den gewählten Tagen zur eingestellten Uhrzeit fertig klimatisiert. Änderungen gehen erst " +
+                "mit „Speichern“ ans Auto.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
+
+    editing?.let { p ->
+        ClimateProgramDialog(
+            p,
+            onDismiss = { editing = null },
+            onDelete = { editing = null; replace(ClimateProgram.empty(p.slot)) },
+            onConfirm = { editing = null; replace(it) },
+        )
+    }
+}
+
+@Composable
+private fun ClimateProgramRow(p: ClimateProgram, onClick: () -> Unit, onToggle: (Boolean) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 6.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            if (p.isEmpty) {
+                Text("Programm ${p.slot}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("frei – antippen zum Anlegen", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            } else {
+                Text("${ChargeLimit.hm(p.hour to p.minute)} Uhr", fontWeight = FontWeight.Medium)
+                Text(
+                    "Programm ${p.slot} · ${ClimatePrograms.daysLabel(p.days)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (!p.isEmpty) Switch(checked = p.enabled, onCheckedChange = onToggle)
+    }
+}
+
+/** Programm anlegen oder ändern: Uhrzeit („Bereit um“) und Wochentage. */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun ClimateProgramDialog(
+    p: ClimateProgram,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onConfirm: (ClimateProgram) -> Unit,
+) {
+    val time = rememberTimePickerState(initialHour = p.hour, initialMinute = p.minute, is24Hour = true)
+    var days by remember { mutableStateOf(p.days) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (p.isEmpty) "Programm ${p.slot} anlegen" else "Programm ${p.slot}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                Text("Bereit um", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(8.dp))
+                TimePicker(time, Modifier.align(Alignment.CenterHorizontally))
+                Text("An diesen Tagen", style = MaterialTheme.typography.labelLarge)
+                Spacer(Modifier.height(4.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    DayOfWeek.entries.forEach { d ->
+                        FilterChip(
+                            selected = d in days,
+                            onClick = { days = if (d in days) days - d else days + d },
+                            label = { Text(ClimatePrograms.shortName(d)) },
+                        )
+                    }
+                }
+                Text(
+                    if (days.isEmpty()) "Bitte mindestens einen Tag wählen."
+                    else "Liegt die Uhrzeit weniger als 15 Minuten in der Zukunft, klappt es eventuell nicht mehr.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (days.isEmpty()) Bad else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    // Ein neues Programm soll gleich gelten; ein bestehendes behält „an“ bzw. „aus“
+                    onConfirm(p.copy(hour = time.hour, minute = time.minute, days = days, enabled = p.isEmpty || p.enabled))
+                },
+                enabled = days.isNotEmpty(),
+            ) { Text("Übernehmen") }
+        },
+        dismissButton = {
+            Row {
+                if (!p.isEmpty) TextButton(onClick = onDelete) { Text("Löschen", color = Bad) }
+                TextButton(onClick = onDismiss) { Text("Abbrechen") }
+            }
+        },
+    )
 }
 
 /** Beim Laden regelmäßig wecken – gilt je Fahrzeug und läuft im Hintergrund über [ChargeLimit]. */
