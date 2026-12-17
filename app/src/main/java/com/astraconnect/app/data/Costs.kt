@@ -155,6 +155,23 @@ class CostModel(
             val extra = entries.filter { it.id !in used }.map { FuelRow(it.at, null, it) }
             return (rows + extra).sortedByDescending { it.at }
         }
+
+        // Neue Tank- und Ladevorgänge (Zahl an „Tanken“ bzw. „Laden“): nur erkannte, selbst eingetragene sind bekannt.
+        // Ein Ladevorgang zählt erst, wenn er abgeschlossen ist – dann lohnt das Eintragen der Kosten.
+
+        /** Zeitpunkt des neuesten erkannten Tankvorgangs; bis dahin gilt alles als gesehen, wenn das Tankbuch offen ist. */
+        fun newestRefuel(rows: List<FuelRow>): Instant? = rows.filter { it.refuel != null }.maxOfOrNull { it.at }
+
+        /** Erkannte Tankvorgänge nach [seen]; null = noch nie gesehen → keine. */
+        fun newRefuels(rows: List<FuelRow>, seen: Instant?): Int =
+            if (seen == null) 0 else rows.count { it.refuel != null && it.at.isAfter(seen) }
+
+        /** Beginn des neuesten abgeschlossenen, erkannten Ladevorgangs. */
+        fun newestCharge(rows: List<ChargeRow>): Instant? = rows.filter { !it.manual && !it.ongoing }.maxOfOrNull { it.start }
+
+        /** Abgeschlossene, erkannte Ladevorgänge, die nach [seen] begonnen haben; null = noch nie gesehen → keine. */
+        fun newCharges(rows: List<ChargeRow>, seen: Instant?): Int =
+            if (seen == null) 0 else rows.count { !it.manual && !it.ongoing && it.start.isAfter(seen) }
     }
 }
 

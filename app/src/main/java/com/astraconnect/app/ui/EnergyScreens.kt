@@ -32,6 +32,8 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -266,7 +268,17 @@ fun FuelScreen(vm: AppViewModel) {
     var edit by remember { mutableStateOf<FuelRow?>(null) }
     var addNew by remember { mutableStateOf(false) }
     val from = rangeStart(range)
-    val rows = vm.fuelRows.filter { from == null || !it.at.isBefore(from) }
+    val allRows = vm.fuelRows
+    val rows = allRows.filter { from == null || !it.at.isBefore(from) }
+
+    // Aus der Benachrichtigung „Tankvorgang erkannt“: dessen Eintrag öffnen, sobald die Messpunkte gelesen sind
+    val requested = vm.editRefuelAt
+    LaunchedEffect(requested, allRows) {
+        if (requested == null) return@LaunchedEffect
+        allRows.firstOrNull { it.refuel?.at == requested }?.let { edit = it; vm.editRefuelAt = null }
+    }
+    // Nicht später unerwartet aufgehen, wenn der Tankvorgang nicht (mehr) zu finden war
+    DisposableEffect(Unit) { onDispose { vm.editRefuelAt = null } }
 
     LazyColumn(
         Modifier.fillMaxSize(),

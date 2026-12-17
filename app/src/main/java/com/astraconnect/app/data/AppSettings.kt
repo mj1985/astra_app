@@ -32,6 +32,8 @@ enum class ThemeMode(val label: String) {
 data class NotifyPrefs(
     val chargeDone: Boolean = true,
     val chargeAborted: Boolean = true,
+    /** Tankvorgang erkannt → Preis eintragen. */
+    val refuel: Boolean = true,
     val openAtNight: Boolean = true,
     val battery12V: Boolean = true,
     val maintenance: Boolean = true,
@@ -162,8 +164,22 @@ class VehicleSettings(context: Context, val vehicleId: String) {
      * null = noch nie gesetzt.
      */
     var tripsSeenUntil: Instant?
-        get() = prefs.getLong("trips_seen_until", 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
-        set(v) = prefs.edit().apply { if (v == null) remove("trips_seen_until") else putLong("trips_seen_until", v.toEpochMilli()) }.apply()
+        get() = instant("trips_seen_until")
+        set(v) = putInstant("trips_seen_until", v)
+
+    /** Neuester erkannter Tankvorgang, der im Tankbuch zu sehen war (Zahl an „Tanken“); null = noch nie gesetzt. */
+    var fuelSeenUntil: Instant?
+        get() = instant("fuel_seen_until")
+        set(v) = putInstant("fuel_seen_until", v)
+
+    /** Beginn des neuesten abgeschlossenen Ladevorgangs, der unter „Laden“ zu sehen war; null = noch nie gesetzt. */
+    var chargesSeenUntil: Instant?
+        get() = instant("charges_seen_until")
+        set(v) = putInstant("charges_seen_until", v)
+
+    private fun instant(key: String): Instant? = prefs.getLong(key, 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli)
+    private fun putInstant(key: String, v: Instant?) =
+        prefs.edit().apply { if (v == null) remove(key) else putLong(key, v.toEpochMilli()) }.apply()
 
     /** Kilometerstand im zuletzt abgerufenen Status ([cachedStatus]); null = unbekannt. */
     val cachedMileageKm: Double?
@@ -230,6 +246,7 @@ class AppSettings(context: Context) {
         get() = NotifyPrefs(
             chargeDone = prefs.getBoolean("n_charge_done", true),
             chargeAborted = prefs.getBoolean("n_charge_abort", true),
+            refuel = prefs.getBoolean("n_refuel", true),
             openAtNight = prefs.getBoolean("n_open_night", true),
             battery12V = prefs.getBoolean("n_12v", true),
             maintenance = prefs.getBoolean("n_maint", true),
@@ -239,6 +256,7 @@ class AppSettings(context: Context) {
         set(v) {
             prefs.edit()
                 .putBoolean("n_charge_done", v.chargeDone).putBoolean("n_charge_abort", v.chargeAborted)
+                .putBoolean("n_refuel", v.refuel)
                 .putBoolean("n_open_night", v.openAtNight).putBoolean("n_12v", v.battery12V)
                 .putBoolean("n_maint", v.maintenance).putBoolean("n_login", v.loginExpired)
                 .putFloat("n_12v_threshold", v.battery12VThreshold.toFloat())

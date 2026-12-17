@@ -300,6 +300,9 @@ fun NotificationSettings(vm: AppViewModel) {
         }
         Toggle("Laden abgeschlossen", n.chargeDone) { set(n.copy(chargeDone = it)) }
         Toggle("Laden vorzeitig beendet", n.chargeAborted) { set(n.copy(chargeAborted = it)) }
+        if (vm.ui.powertrain.hasFuel) {
+            Toggle("Tankvorgang erkannt (Preis eintragen)", n.refuel) { set(n.copy(refuel = it)) }
+        }
         Toggle("Auto nachts offen (21–6 Uhr)", n.openAtNight) { set(n.copy(openAtNight = it)) }
         Toggle("12-V-Batterie schwach", n.battery12V) { set(n.copy(battery12V = it)) }
         Toggle("Wartung fällig (≤ 30 Tage / 1.000 km)", n.maintenance) { set(n.copy(maintenance = it)) }

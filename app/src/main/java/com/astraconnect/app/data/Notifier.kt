@@ -13,22 +13,25 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.astraconnect.app.MainActivity
 import com.astraconnect.app.R
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.Locale
 
 /**
- * Benachrichtigungen: Laden fertig/abgebrochen, Auto nachts offen, 12-V-Batterie schwach,
+ * Benachrichtigungen: Laden fertig/abgebrochen, Tankvorgang erkannt, Auto nachts offen, 12-V-Batterie schwach,
  * Wartung fällig, Anmeldung abgelaufen, Ergebnis von Widget-Befehlen.
  * Wird bei jedem Statusabruf (App und Hintergrund-Job) mit dem neuen Status aufgerufen.
  */
 object Notifier {
     private const val CH_CHARGE = "charging"
+    private const val CH_FUEL = "fuel"
     private const val CH_ALERT = "alerts"
     private const val CH_ACCOUNT = "account"
     private const val CH_REMOTE = "remote"
 
+    // Höchstens 15: Bei mehreren Fahrzeugen kommt die ID je Fahrzeug dazu ([idFor])
     private const val ID_CHARGE = 1
     private const val ID_NIGHT = 2
     private const val ID_12V = 3
@@ -36,12 +39,17 @@ object Notifier {
     private const val ID_LOGIN = 5
     private const val ID_REMOTE = 6
     private const val ID_LIMIT = 7
+    private const val ID_FUEL = 8
+
+    /** Zuletzt gemeldeter Tankvorgang (Zeitpunkt in ms) im Benachrichtigungs-Stand des Fahrzeugs. */
+    private const val K_REFUEL = "refuel_until"
 
     fun ensureChannels(ctx: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         listOf(
             NotificationChannel(CH_CHARGE, "Laden", NotificationManager.IMPORTANCE_DEFAULT),
+            NotificationChannel(CH_FUEL, "Tanken", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(CH_ALERT, "Warnungen am Fahrzeug", NotificationManager.IMPORTANCE_HIGH),
             NotificationChannel(CH_ACCOUNT, "Anmeldung", NotificationManager.IMPORTANCE_DEFAULT),
             NotificationChannel(CH_REMOTE, "Fernbefehle vom Widget", NotificationManager.IMPORTANCE_DEFAULT),
@@ -53,14 +61,18 @@ object Notifier {
             ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) &&
             NotificationManagerCompat.from(ctx).areNotificationsEnabled()
 
+    /**
+     * [extras] ergänzt den Aufruf der App beim Antippen (z. B. welcher Bildschirm aufgehen soll). Jede ID bekommt
+     * einen eigenen PendingIntent – bei gleichem Request-Code überschriebe FLAG_UPDATE_CURRENT die Extras anderer
+     * Benachrichtigungen.
+     */
     @Suppress("MissingPermission")
-    private fun post(ctx: Context, id: Int, channel: String, title: String, text: String) {
+    private fun post(ctx: Context, id: Int, channel: String, title: String, text: String, extras: (Intent) -> Unit = {}) {
         if (!allowed(ctx)) return
         ensureChannels(ctx)
-        val open = PendingIntent.getActivity(
-            ctx, 0, Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
-            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-        )
+        val intent = Intent(ctx, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        extras(intent)
+        val open = PendingIntent.getActivity(ctx, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(ctx, channel)
             .setSmallIcon(R.drawable.ic_stat_notify)
             .setContentTitle(title)
@@ -86,8 +98,9 @@ object Notifier {
     private fun titled(ctx: Context, vehicleId: String, title: String): String =
         if (Garage.multiple(ctx)) "${Garage.name(ctx, vehicleId)}: $title" else title
 
-    private fun postFor(ctx: Context, vehicleId: String, base: Int, channel: String, title: String, text: String) =
-        post(ctx, idFor(ctx, vehicleId, base), channel, titled(ctx, vehicleId, title), text)
+    private fun postFor(
+        ctx: Context, vehicleId: String, base: Int, channel: String, title: String, text: String, extras: (Intent) -> Unit = {},
+    ) = post(ctx, idFor(ctx, vehicleId, base), channel, titled(ctx, vehicleId, title), text, extras)
 
     /** Vergleicht den neuen Status eines Fahrzeugs mit dem zuletzt gesehenen und meldet Änderungen. */
     @Synchronized
@@ -165,6 +178,38 @@ object Notifier {
         }
         edit.apply()
     }
+
+    /**
+     * Neuer Tankvorgang in den Messpunkten [snaps] (nach Zeit sortiert) → Hinweis, den Preis einzutragen. Jeder wird
+     * höchstens einmal gemeldet; beim ersten Aufruf gilt alles Vorhandene als gemeldet. Auch bei ausgeschalteter
+     * Benachrichtigung wird vermerkt, was erkannt wurde – sonst käme beim Einschalten ein alter Tankvorgang.
+     */
+    @Synchronized
+    fun checkRefuel(ctx: Context, vehicleId: String, snaps: List<EnergySnapshot>, tankLiters: Double) {
+        val st = Garage.notifyState(ctx, vehicleId)
+        val until = st.getLong(K_REFUEL, 0L)
+        if (until == 0L) {
+            val newest = snaps.lastOrNull { it.fuel != null }?.at ?: return
+            st.edit().putLong(K_REFUEL, newest.toEpochMilli()).apply()
+            return
+        }
+        val r = History.refuelsAfter(snaps, tankLiters, Instant.ofEpochMilli(until)).firstOrNull() ?: return
+        st.edit().putLong(K_REFUEL, r.at.toEpochMilli()).apply()
+        if (!AppSettings(ctx).notify.refuel) return
+        postFor(
+            ctx, vehicleId, ID_FUEL, CH_FUEL, "Tankvorgang erkannt",
+            "Tankstand ${pct(r.levelFrom)} → ${pct(r.levelTo)}, etwa ${String.format(Locale.GERMANY, "%.0f", r.liters)} l. " +
+                "Tippen, um Preis und Liter einzutragen.",
+        ) {
+            it.putExtra(MainActivity.EXTRA_VEHICLE, vehicleId)
+                .putExtra(MainActivity.EXTRA_OPEN, MainActivity.OPEN_FUEL)
+                .putExtra(MainActivity.EXTRA_REFUEL_AT, r.at.toEpochMilli())
+        }
+    }
+
+    /** Preis zum Tankvorgang eingetragen: Hinweis ist erledigt. */
+    fun cancelRefuel(ctx: Context, vehicleId: String) =
+        NotificationManagerCompat.from(ctx).cancel(idFor(ctx, vehicleId, ID_FUEL))
 
     fun loginExpired(ctx: Context) {
         val st = state(ctx)

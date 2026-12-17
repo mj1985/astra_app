@@ -159,6 +159,10 @@ object History {
         return merged.sortedByDescending { it.at }
     }
 
+    /** Tankvorgänge aus den Messpunkten nach [after], neueste zuerst – für die Benachrichtigung „Tankvorgang erkannt“. */
+    fun refuelsAfter(snaps: List<EnergySnapshot>, tankLiters: Double, after: Instant): List<Refuel> =
+        refuels(emptyList(), snaps, tankLiters).filter { it.at.isAfter(after) }
+
     /** Median – robust gegen einzelne Ausreißer. */
     fun median(values: List<Double>): Double? {
         if (values.isEmpty()) return null

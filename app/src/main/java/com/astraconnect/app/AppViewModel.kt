@@ -108,6 +108,9 @@ data class UiState(
     val tripsSyncedAt: Instant? = null,
     /** Fahrten, die danach beginnen, sind neu, siehe [VehicleSettings.tripsSeenUntil] und [newTripCount]. */
     val tripsSeenUntil: Instant? = null,
+    /** Tank- bzw. Ladevorgänge danach sind neu, siehe [AppViewModel.newRefuelCount] und [AppViewModel.newChargeCount]. */
+    val fuelSeenUntil: Instant? = null,
+    val chargesSeenUntil: Instant? = null,
     /** Wird erhöht, wenn neue Standorte aufgezeichnet wurden (Karten neu zeichnen). */
     val routeVersion: Int = 0,
     // Akku-Verbrauch
@@ -379,6 +382,8 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             chargeLimit = vs.chargeLimit,
             tripsSyncedAt = vs.tripsSyncedAt,
             tripsSeenUntil = vs.tripsSeenUntil,
+            fuelSeenUntil = vs.fuelSeenUntil,
+            chargesSeenUntil = vs.chargesSeenUntil,
             maintDueDate = vs.maintenanceDueDate,
             maintDueMileage = vs.maintenanceDueMileage,
         )
@@ -588,7 +593,57 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun saveFuelEntry(e: FuelEntry) {
         costBook.saveFuel(e)
         ui = ui.copy(fuelEntries = costBook.fuel())
+        Notifier.cancelRefuel(getApplication(), vid)
     }
+
+    // Neue Tank- und Ladevorgänge: Zahl an „Tanken“ bzw. „Laden“, bis der Bildschirm zu sehen war
+
+    val newRefuelCount: Int get() = if (ui.powertrain.hasFuel) CostModel.newRefuels(fuelRows, ui.fuelSeenUntil) else 0
+    val newChargeCount: Int get() = if (ui.powertrain.hasBattery) CostModel.newCharges(chargeRows, ui.chargesSeenUntil) else 0
+
+    fun markFuelSeen() {
+        val newest = CostModel.newestRefuel(fuelRows) ?: return
+        if (ui.fuelSeenUntil?.let { !newest.isAfter(it) } == true) return
+        vehicleSettings.fuelSeenUntil = newest
+        ui = ui.copy(fuelSeenUntil = newest)
+    }
+
+    fun markChargesSeen() {
+        val newest = CostModel.newestCharge(chargeRows) ?: return
+        if (ui.chargesSeenUntil?.let { !newest.isAfter(it) } == true) return
+        vehicleSettings.chargesSeenUntil = newest
+        ui = ui.copy(chargesSeenUntil = newest)
+    }
+
+    /**
+     * Beim ersten Mal (nach dem Update bzw. für ein neues Fahrzeug) gilt alles Vorhandene als gesehen, sonst stünde
+     * an „Tanken“ und „Laden“ die Zahl aller bisherigen Vorgänge. Erst nach dem Lesen der Messpunkte aufrufen.
+     */
+    private fun initSeenMarks() {
+        val vs = vehicleSettings
+        if (ui.fuelSeenUntil == null) {
+            val t = CostModel.newestRefuel(fuelRows) ?: Instant.now()
+            vs.fuelSeenUntil = t
+            ui = ui.copy(fuelSeenUntil = t)
+        }
+        if (ui.chargesSeenUntil == null) {
+            val t = CostModel.newestCharge(chargeRows) ?: Instant.now()
+            vs.chargesSeenUntil = t
+            ui = ui.copy(chargesSeenUntil = t)
+        }
+    }
+
+    /** Aus der Benachrichtigung „Tankvorgang erkannt“: Tankbuch öffnen ([openFuel]), dort den Eintrag ([editRefuelAt]). */
+    fun openRefuel(at: Instant?) {
+        openFuel = true
+        editRefuelAt = at
+    }
+
+    /** Das Tankbuch soll aufgehen; setzt die Navigation zurück, sobald sie es geöffnet hat. */
+    var openFuel by mutableStateOf(false)
+
+    /** Tankvorgang (Zeitpunkt der Erkennung), dessen Eintrag im Tankbuch aufgehen soll; null = keiner. */
+    var editRefuelAt by mutableStateOf<Instant?>(null)
 
     fun saveChargeEntry(e: ChargeEntry) {
         costBook.saveCharge(e)
@@ -807,6 +862,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 lastSnapshot = snaps.lastOrNull()?.at,
                 snapshots = snaps,
             )
+            initSeenMarks()
             // Fahrten, Kapazität oder Status haben sich geändert → Widgets (u. a. „Letzte Fahrt“) nachziehen
             Widgets.updateAll(app)
         }

@@ -33,7 +33,8 @@ nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
 - **Karte:** Fahrten mit grobem Streckenverlauf und Häufigkeitskarte (OpenStreetMap)
 - **Widgets:** Fahrzeug, Laden, Steuerung, Reichweite, letzte Fahrt
 - **Uhr (Wear OS):** Tile mit Akku, Reichweite, Ladestatus, Klima und Verriegeln; Complication mit Akkustand
-- **Benachrichtigungen:** Laden fertig, Auto offen, 12-V-Batterie schwach, Wartung fällig
+- **Benachrichtigungen:** Laden fertig, Tankvorgang erkannt (Preis eintragen), Auto offen, 12-V-Batterie schwach,
+  Wartung fällig; neue Fahrten, Tank- und Ladevorgänge als Zahl in der Leiste unten
 - **Außerdem:** mehrere Fahrzeuge, Bereiche passend zur Antriebsart, tägliche Datensicherung, API-Rohdaten
 
 

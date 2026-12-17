@@ -97,6 +97,19 @@ class HistoryAndPlacesTest {
         assertEquals(15.2, r.first().liters, 1e-9)
     }
 
+    @Test
+    fun refuelsAfter_onlyNewer_alsoWithoutBatteryLevel() {
+        // Verbrenner: Messpunkte nur mit Tankstand
+        fun fuelOnly(min: Long, fuel: Double) = EnergySnapshot(at(min), 1000.0, null, false, fuel)
+        val snaps = listOf(fuelOnly(0, 20.0), fuelOnly(60, 90.0), fuelOnly(600, 40.0), fuelOnly(660, 95.0), fuelOnly(720, 94.0))
+        val all = History.refuelsAfter(snaps, 50.0, at(-1))
+        assertEquals(listOf(at(660), at(60)), all.map { it.at })   // neueste zuerst
+        val newer = History.refuelsAfter(snaps, 50.0, at(60))
+        assertEquals(1, newer.size)
+        assertEquals(27.5, newer.single().liters, 1e-9)
+        assertTrue(History.refuelsAfter(snaps, 50.0, at(660)).isEmpty())
+    }
+
     // ------------------------------------------------------------------ Monate & Kosten
 
     @Test

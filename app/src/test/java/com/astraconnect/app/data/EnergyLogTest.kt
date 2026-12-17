@@ -1,11 +1,15 @@
 package com.astraconnect.app.data
 
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.time.Instant
 
 class EnergyLogTest {
@@ -19,6 +23,38 @@ class EnergyLogTest {
         category = TripCategory.UNSET, note = "", startAddress = null, endAddress = null,
         source = TripSource.API, raw = JSONObject(), myop = null,
     )
+
+    @get:Rule val tmp = TemporaryFolder()
+
+    private fun status(at: Instant, soc: Double?, fuel: Double?): VehicleStatus {
+        val energies = JSONArray()
+        soc?.let { energies.put(JSONObject().put("type", "Electric").put("level", it)) }
+        fuel?.let { energies.put(JSONObject().put("type", "Fuel").put("level", it)) }
+        return VehicleStatus.parse(JSONObject().put("updatedAt", at.toString()).put("energies", energies))
+    }
+
+    @Test
+    fun record_keepsFuelOnlyStatus_forCombustionCars() {
+        val log = EnergyLog(tmp.newFile("energy.json"))
+        assertTrue(log.record(status(at(0), soc = null, fuel = 30.0)))
+        assertFalse(log.record(status(at(0), soc = null, fuel = 30.0)))      // gleicher Zeitstempel
+        assertFalse(log.record(status(at(5), soc = null, fuel = null)))      // weder Akku- noch Tankstand
+        val s = log.all().single()
+        assertNull(s.soc)
+        assertEquals(30.0, s.fuel!!, 1e-9)
+    }
+
+    @Test
+    fun compute_ignoresSnapshotsWithoutBatteryLevel() {
+        val snaps = listOf(
+            EnergySnapshot(at(-60), 1000.0, 80.0, false),
+            EnergySnapshot(at(31), 1020.0, null, false, fuel = 50.0),   // nur Tankstand – sagt nichts über den Akku
+            EnergySnapshot(at(40), 1020.0, 60.0, false),
+        )
+        val r = EnergyLog.compute(listOf(trip("a", 0, 30, 20.0, 1000.0)), snaps, 10.0)["a"]!!
+        assertEquals(2.0, r.kwh!!, 1e-9)
+        assertEquals(at(40), r.socEndAt)
+    }
 
     @Test
     fun singleTrip_usesSocDifference() {

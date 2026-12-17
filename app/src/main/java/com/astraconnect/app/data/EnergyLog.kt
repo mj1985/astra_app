@@ -12,6 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 data class EnergySnapshot(
     val at: Instant,
     val mileage: Double?,
+    /** Akkustand in %; null bei Autos ohne Antriebsbatterie (dann zählt nur der Tankstand). */
     val soc: Double?,
     val charging: Boolean,
     /** Tankstand in % (ab dieser Version mit aufgezeichnet – für das Tankbuch). */
@@ -44,9 +45,9 @@ data class BatteryUse(
 }
 
 /**
- * Speichert Ladestand-Messpunkte (bei jedem Abruf und im Hintergrund alle 15 Min.).
+ * Speichert Messpunkte mit Lade- und Tankstand (bei jedem Abruf und im Hintergrund alle 15 Min.).
  * Daraus wird der Akku-Verbrauch pro Fahrt berechnet: Ladestand vor der Fahrt minus
- * Ladestand nach der Fahrt × nutzbare Akkukapazität.
+ * Ladestand nach der Fahrt × nutzbare Akkukapazität. Lade- und Tankvorgänge erkennt [History] daran.
  */
 class EnergyLog(private val file: File) {
 
@@ -64,11 +65,14 @@ class EnergyLog(private val file: File) {
         EnergySnapshot(at, o.num("km"), o.num("soc"), o.optBoolean("ch"), o.num("fu"))
     }
 
-    /** Fügt einen Messpunkt hinzu (doppelte Zeitstempel werden ignoriert). Liefert true, wenn neu. */
+    /**
+     * Fügt einen Messpunkt hinzu (doppelte Zeitstempel werden ignoriert). Liefert true, wenn neu. Ohne Akkustand
+     * zählt der Tankstand – sonst bekämen reine Verbrenner keine Messpunkte und keine erkannten Tankvorgänge.
+     */
     @Synchronized
     fun record(status: VehicleStatus): Boolean {
         val at = status.updatedAt ?: return false
-        if (status.batteryPercent == null) return false
+        if (status.batteryPercent == null && status.fuelPercent == null) return false
         val list = all()
         // Meist hat sich das Auto seit dem letzten Abruf nicht gemeldet – dann bleibt die Datei unberührt
         if (list.any { it.at == at }) return false
@@ -123,7 +127,8 @@ class EnergyLog(private val file: File) {
          * Fahrt ganz zu durchlaufen – bei Tausenden Fahrten und bis zu [MAX] Messpunkten macht das den Unterschied.
          */
         fun compute(trips: List<Trip>, snaps: List<EnergySnapshot>, capacityKwh: Double): Map<String, BatteryUse> {
-            val sorted = snaps.sortedBy { it.at }
+            // Messpunkte nur mit Tankstand sagen über den Akku nichts
+            val sorted = snaps.filter { it.soc != null }.sortedBy { it.at }
             val result = mutableMapOf<String, BatteryUse>()
             if (sorted.isEmpty()) return result
 

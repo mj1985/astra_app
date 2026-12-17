@@ -12,6 +12,7 @@ import androidx.compose.runtime.DisposableEffect
 import com.astraconnect.app.ui.AppRoot
 import com.astraconnect.app.ui.theme.AstraTheme
 import com.astraconnect.app.ui.theme.isDark
+import java.time.Instant
 
 class MainActivity : ComponentActivity() {
     private val vm: AppViewModel by viewModels()
@@ -19,8 +20,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Nur beim ersten Start aus dem Widget umschalten, nicht nach Drehen des Bildschirms
-        if (savedInstanceState == null) openVehicleFrom(intent)
+        // Nur beim ersten Start aus Widget oder Benachrichtigung umschalten, nicht nach Drehen des Bildschirms
+        if (savedInstanceState == null) openFrom(intent)
         setContent {
             val mode = vm.ui.themeMode
             val dark = mode.isDark()
@@ -46,16 +47,28 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        openVehicleFrom(intent)
+        openFrom(intent)
     }
 
-    /** Tipp auf ein Widget öffnet die App mit dem Fahrzeug dieses Widgets. */
-    private fun openVehicleFrom(intent: Intent?) {
-        intent?.getStringExtra(EXTRA_VEHICLE)?.let(vm::selectVehicle)
+    /**
+     * Tipp auf ein Widget öffnet die App mit dem Fahrzeug dieses Widgets; Tipp auf „Tankvorgang erkannt“ zusätzlich
+     * das Tankbuch mit diesem Tankvorgang.
+     */
+    private fun openFrom(intent: Intent?) {
+        intent ?: return
+        intent.getStringExtra(EXTRA_VEHICLE)?.let(vm::selectVehicle)
+        if (intent.getStringExtra(EXTRA_OPEN) == OPEN_FUEL) {
+            vm.openRefuel(intent.getLongExtra(EXTRA_REFUEL_AT, 0L).takeIf { it > 0 }?.let(Instant::ofEpochMilli))
+        }
     }
 
     companion object {
         const val EXTRA_VEHICLE = "vehicle_id"
+        /** Welcher Bildschirm aufgehen soll ([OPEN_FUEL]). */
+        const val EXTRA_OPEN = "open"
+        const val OPEN_FUEL = "fuel"
+        /** Zeitpunkt des Tankvorgangs (ms), dessen Eintrag aufgehen soll. */
+        const val EXTRA_REFUEL_AT = "refuel_at"
 
         // Wie die Vorgaben von enableEdgeToEdge() für die Navigationsleiste (Drei-Tasten-Navigation)
         private val LIGHT_SCRIM = Color.argb(0xe6, 0xFF, 0xFF, 0xFF)

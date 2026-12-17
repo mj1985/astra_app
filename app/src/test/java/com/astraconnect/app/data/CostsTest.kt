@@ -32,6 +32,34 @@ class CostsTest {
         ChargeSession(start, start.plusSeconds(3 * 3600), 20.0, 20.0 + kwh * 10, kwh, ongoing = false)
 
     @Test
+    fun newRefuels_countOnlyDetectedAfterSeen() {
+        fun refuel(at: Instant) = Refuel(at, 20.0, 90.0, 35.0, null, fromMyop = false)
+        val rows = CostModel.fuelRows(
+            listOf(refuel(day(1)), refuel(day(5))),
+            listOf(FuelEntry("own", day(8), 1.79, 30.0)),   // selbst eingetragen, ohne Erkennung → zählt nicht
+        )
+        assertEquals(day(5), CostModel.newestRefuel(rows))
+        assertEquals(1, CostModel.newRefuels(rows, day(2)))
+        assertEquals(0, CostModel.newRefuels(rows, day(5)))
+        assertEquals(0, CostModel.newRefuels(rows, null))
+        assertNull(CostModel.newestRefuel(CostModel.fuelRows(emptyList(), listOf(FuelEntry("own", day(8), 1.79, 30.0)))))
+    }
+
+    @Test
+    fun newCharges_countOnlyFinishedDetectedAfterSeen() {
+        val running = ChargeSession(day(6), day(6).plusSeconds(3600), 20.0, 40.0, 2.0, ongoing = true)
+        val rows = CostModel.chargeRows(
+            listOf(session(day(1), 5.0), session(day(4), 5.0), running),
+            listOf(ChargeEntry("m", day(5), manual = true, kwh = 10.0, cost = 5.0)),   // nachgetragen → zählt nicht
+            emptyList(), emptyList(), prices,
+        )
+        assertEquals(day(4), CostModel.newestCharge(rows))
+        assertEquals(1, CostModel.newCharges(rows, day(2)))
+        assertEquals(0, CostModel.newCharges(rows, day(4)))   // der laufende zählt erst, wenn er fertig ist
+        assertEquals(0, CostModel.newCharges(rows, null))
+    }
+
+    @Test
     fun fuelPrice_appliesFromRefuelOnwards() {
         val m = CostModel(prices, listOf(FuelEntry("a", day(3), 1.70, 30.0), FuelEntry("b", day(10), 1.90, 35.0)))
         assertEquals(1.80, m.fuelPriceAt(day(1)), 1e-9)   // vor dem ersten Eintrag: Standard

@@ -63,7 +63,9 @@ class StoreSpeedupTest {
                 )
             }
             val cap = 12.4
-            assertEquals("Seed $seed", reference(trips, snaps, cap), EnergyLog.compute(trips, snaps, cap))
+            // Messpunkte ohne Akkustand (Verbrenner, nur Tankstand) lässt compute seit dem Tank-Hinweis bewusst aus –
+            // verglichen wird die Suche, also mit derselben Auswahl
+            assertEquals("Seed $seed", reference(trips, snaps.filter { it.soc != null }, cap), EnergyLog.compute(trips, snaps, cap))
         }
     }
 

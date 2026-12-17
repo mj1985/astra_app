@@ -108,6 +108,13 @@ enum class Dest(val title: String, val icon: ImageVector, val short: String = ti
     }
 }
 
+/** Ansage für die Zahl am Symbol (Bedienungshilfen). */
+private fun newLabel(d: Dest, n: Int): String = when (d) {
+    Dest.FUEL -> if (n == 1) "1 neuer Tankvorgang" else "$n neue Tankvorgänge"
+    Dest.CHARGING -> if (n == 1) "1 neuer Ladevorgang" else "$n neue Ladevorgänge"
+    else -> if (n == 1) "1 neue Fahrt" else "$n neue Fahrten"
+}
+
 @Composable
 fun AppRoot(vm: AppViewModel) {
     if (!vm.ui.loggedIn) LoginScreen(vm) else MainScreen(vm)
@@ -141,9 +148,27 @@ private fun MainScreen(vm: AppViewModel) {
         if (drawer.isOpen) scope.launch { drawer.close() } else dest = Dest.OVERVIEW
     }
 
-    // Neue Fahrten: Zahl an „Fahrten“, bis das Fahrtenbuch zu sehen war (auch für Fahrten, die dort dazukommen)
+    // Neue Fahrten, Tank- und Ladevorgänge: Zahl am Ziel, bis es zu sehen war (auch für, was dort dazukommt)
     val newTrips = remember(ui.trips, ui.tripsSeenUntil) { ui.newTripCount }
+    val newCount = mapOf(Dest.TRIPS to newTrips, Dest.FUEL to vm.newRefuelCount, Dest.CHARGING to vm.newChargeCount)
+    val bottomItems = listOf(Dest.OVERVIEW) + Dest.bottom(ui.bottomBar, ui.powertrain)
+    // Neues nur im Menü (Ziel nicht in der Leiste unten) → Punkt am Menü-Symbol, sonst fiele es nicht auf
+    val newInMenu = newCount.filterKeys { it !in bottomItems }.values.sum()
     LaunchedEffect(dest, ui.trips) { if (dest == Dest.TRIPS) vm.markTripsSeen() }
+    LaunchedEffect(dest, ui.trips, ui.snapshots, ui.fuelEntries, ui.chargeEntries) {
+        when (dest) {
+            Dest.FUEL -> vm.markFuelSeen()
+            Dest.CHARGING -> vm.markChargesSeen()
+            else -> {}
+        }
+    }
+    // Benachrichtigung „Tankvorgang erkannt“ angetippt
+    LaunchedEffect(vm.openFuel) {
+        if (vm.openFuel) {
+            if (Dest.FUEL.availableFor(ui.powertrain)) dest = Dest.FUEL
+            vm.openFuel = false
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawer,
@@ -167,9 +192,9 @@ private fun MainScreen(vm: AppViewModel) {
                         NavigationDrawerItem(
                             label = { Text(d.title) },
                             icon = { Icon(d.icon, null) },
-                            badge = if (d == Dest.TRIPS && newTrips > 0) {
-                                { Text("$newTrips neu", color = MaterialTheme.colorScheme.primary) }
-                            } else null,
+                            badge = newCount[d]?.takeIf { it > 0 }?.let { n ->
+                                { Text("$n neu", color = MaterialTheme.colorScheme.primary) }
+                            },
                             selected = d == dest,
                             onClick = { dest = d; scope.launch { drawer.close() } },
                             modifier = Modifier.padding(horizontal = 12.dp),
@@ -193,7 +218,11 @@ private fun MainScreen(vm: AppViewModel) {
                 TopAppBar(
                     title = { Text(dest.title) },
                     navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawer.open() } }) { Icon(Icons.Filled.Menu, "Menü") }
+                        IconButton(onClick = { scope.launch { drawer.open() } }) {
+                            if (newInMenu > 0) {
+                                BadgedBox(badge = { Badge() }) { Icon(Icons.Filled.Menu, "Menü, $newInMenu neu") }
+                            } else Icon(Icons.Filled.Menu, "Menü")
+                        }
                     },
                     actions = {
                         if (dest in setOf(Dest.OVERVIEW, Dest.REMOTE, Dest.DOORS, Dest.SERVICE, Dest.RAW)) {
@@ -205,17 +234,16 @@ private fun MainScreen(vm: AppViewModel) {
                 )
             },
             bottomBar = {
-                val items = listOf(Dest.OVERVIEW) + Dest.bottom(ui.bottomBar, ui.powertrain)
                 NavigationBar {
-                    items.forEach { d ->
+                    bottomItems.forEach { d ->
                         NavigationBarItem(
                             selected = d == dest,
                             onClick = { dest = d },
                             icon = {
-                                val n = if (d == Dest.TRIPS) newTrips else 0
+                                val n = newCount[d] ?: 0
                                 if (n > 0) {
                                     BadgedBox(badge = { Badge { Text(if (n > 99) "99+" else "$n") } }) {
-                                        Icon(d.icon, if (n == 1) "1 neue Fahrt" else "$n neue Fahrten")
+                                        Icon(d.icon, newLabel(d, n))
                                     }
                                 } else Icon(d.icon, null)
                             },
