@@ -78,6 +78,32 @@ class StellantisApi(private val auth: AuthRepository, private val http: OkHttpCl
             return if (u.queryParameter("client_id") == null)
                 u.newBuilder().addQueryParameter("client_id", clientId).build() else u
         }
+
+        /**
+         * Fehlermeldung zu einer Antwort außerhalb von 2xx. [reason] ist der Statustext der Antwort (z. B. „URL Open
+         * error“, wenn Opels Gateway den Dienst dahinter nicht erreicht), [what] der Schritt eines Befehls oder null.
+         */
+        internal fun errorMessage(code: Int, reason: String, body: String, what: String?): String {
+            val detail = runCatching { JSONObject(body).let { it.optString("message").ifBlank { it.optString("title") } } }
+                .getOrNull().orEmpty()
+            return when {
+                what != null && code in setOf(401, 403) ->
+                    "$what: Opel verweigert den Zugriff (HTTP $code). Der MyOpel-Zugang darf diesen Befehl vermutlich nicht nutzen."
+                what != null && code == 404 -> "$what: Funktion nicht gefunden (HTTP 404)."
+                what != null && code >= 500 ->
+                    "$what: Opel lehnt ab (HTTP $code). Häufigste Ursache: kein aktives Abo für die vernetzte Navigation."
+                else -> when (code) {
+                    401, 403 -> "Kein Zugriff (HTTP $code). Ggf. neu anmelden."
+                    404 -> "Nicht gefunden (HTTP 404)"
+                    429 -> "Zu viele Anfragen – bitte später erneut versuchen."
+                    // Bei Serverfehlern schickt Opel oft keinen Text mit, nur den Statustext
+                    in 500..599 -> "Opel-Server gestört (HTTP $code" +
+                        (if (detail.isBlank() && reason.isNotBlank()) " – $reason" else "") +
+                        "), bitte später erneut versuchen."
+                    else -> if (what != null) "$what: API-Fehler HTTP $code" else "API-Fehler HTTP $code"
+                }
+            } + if (detail.isNotBlank()) " – $detail" else ""
+        }
     }
 
     private fun url(vararg segments: String): HttpUrl =
@@ -123,35 +149,16 @@ class StellantisApi(private val auth: AuthRepository, private val http: OkHttpCl
     /** GET (post == null) oder POST mit JSON-Body. */
     private suspend fun request(url: HttpUrl, post: JSONObject?, retried: Boolean = false, what: String? = null): JSONObject {
         val token = auth.accessToken(forceRefresh = retried)
-        val (code, body) = withContext(Dispatchers.IO) {
+        val (code, reason, body) = withContext(Dispatchers.IO) {
             val b = Request.Builder().url(url)
                 .header("Authorization", "Bearer $token")
                 .header("x-introspect-realm", ApiConfig.REALM)
                 .header("Accept", "application/hal+json")
             if (post != null) b.post(post.toString().toRequestBody("application/json".toMediaType()))
-            http.newCall(b.build()).execute().use { it.code to it.body?.string().orEmpty() }
+            http.newCall(b.build()).execute().use { Triple(it.code, it.message, it.body?.string().orEmpty()) }
         }
         if (code == 401 && !retried) return request(url, post, retried = true, what = what)
-        if (code !in 200..299) {
-            val detail = runCatching { JSONObject(body).let { it.optString("message").ifBlank { it.optString("title") } } }
-                .getOrNull().orEmpty()
-            throw ApiException(
-                when {
-                    what != null && code in setOf(401, 403) ->
-                        "$what: Opel verweigert den Zugriff (HTTP $code). Der MyOpel-Zugang darf diesen Befehl vermutlich nicht nutzen."
-                    what != null && code == 404 -> "$what: Funktion nicht gefunden (HTTP 404)."
-                    what != null && code >= 500 ->
-                        "$what: Opel lehnt ab (HTTP $code). Häufigste Ursache: kein aktives Abo für die vernetzte Navigation."
-                    else -> when (code) {
-                    401, 403 -> "Kein Zugriff (HTTP $code). Ggf. neu anmelden."
-                    404 -> "Nicht gefunden (HTTP 404)"
-                    429 -> "Zu viele Anfragen – bitte später erneut versuchen."
-                    else -> if (what != null) "$what: API-Fehler HTTP $code" else "API-Fehler HTTP $code"
-                    }
-                } + if (detail.isNotBlank()) " – $detail" else "",
-                code
-            )
-        }
+        if (code !in 200..299) throw ApiException(errorMessage(code, reason, body, what), code)
         return if (body.isBlank()) JSONObject() else JSONObject(body)
     }
 }

@@ -15,6 +15,14 @@ class ApiException(message: String, val httpCode: Int = 0, val oauthError: Strin
 class AuthExpiredException(message: String) : Exception(message)
 
 /**
+ * Fehlermeldung, wenn Opels Anmeldeserver kein Token ausstellt. Bei Serverfehlern (5xx) bleibt die Anmeldung
+ * bestehen ([AuthRepository.accessToken]) – dann nicht „Login fehlgeschlagen“, sonst klingt es nach Abmeldung.
+ */
+internal fun loginErrorMessage(code: Int, description: String?): String =
+    (if (code in 500..599) "Opel-Anmeldeserver gestört (HTTP $code), bitte später erneut versuchen."
+    else "Login fehlgeschlagen (HTTP $code)") + if (!description.isNullOrBlank()) ": $description" else ""
+
+/**
  * OAuth2 (Authorization-Code-Flow) gegen das Opel/Stellantis-Login.
  * Das Passwort berührt die App nie direkt – der Login passiert im Web-Formular von Opel,
  * die App fängt nur den Redirect `mymopsdk://oauth2redirect/<land>?code=…` ab.
@@ -121,9 +129,8 @@ class AuthRepository(private val store: SecureStore, private val http: OkHttpCli
             val body = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
                 val err = runCatching { JSONObject(body) }.getOrNull()
-                val msg = err?.optString("error_description")
                 throw ApiException(
-                    "Login fehlgeschlagen (HTTP ${resp.code})" + if (!msg.isNullOrBlank()) ": $msg" else "",
+                    loginErrorMessage(resp.code, err?.optString("error_description")),
                     resp.code,
                     err?.optString("error")?.takeIf { it.isNotBlank() },
                 )
