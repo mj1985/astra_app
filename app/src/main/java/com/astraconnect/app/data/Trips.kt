@@ -37,7 +37,7 @@ data class Trip(
     val electricKwh: Double?,
     val avgFuel: Double?,
     val avgElectric: Double?,
-    /** Ladestand Hochvoltbatterie bei Ankunft (nur aus myOpel-Export). */
+    /** Ladestand Hochvoltbatterie bei Ankunft (myOpel-Export, sonst [apiSocEnd]). */
     val socEnd: Double?,
     val category: TripCategory,
     val note: String,
@@ -59,6 +59,11 @@ data class Trip(
     /** Tankstand in % bei Start und Ende laut Opel-API (startEnergies/endEnergies). */
     val apiFuelLevelStart: Double? = null,
     val apiFuelLevelEnd: Double? = null,
+    /**
+     * Ladestand Hochvoltbatterie in % bei Ankunft laut Opel-API (endEnergies, „Electric“); nur bei beendeten Fahrten.
+     * Den Wert bei Abfahrt (startEnergies) gibt es nicht: Opel trägt dort meist ebenfalls den Stand bei Ankunft ein.
+     */
+    val apiSocEnd: Double? = null,
     /** Der Kraftstoffwert der API passte nicht zum Tankstand und wurde verworfen ([checkFuel]). */
     val fuelRejected: Boolean = false,
     /** [fuelLiters] ist aus der Abnahme des Tankstands geschätzt. */
@@ -151,6 +156,7 @@ data class Trip(
                 avgFuel = if (fuel != null && distance != null && distance > 0.5) fuel / distance * 100 else null,
                 avgElectric = null,
                 socEnd = last.socEnd,
+                apiSocEnd = last.apiSocEnd,
                 fuelLevelEnd = last.fuelLevelEnd,
                 apiFuelLevelStart = first.apiFuelLevelStart,
                 apiFuelLevelEnd = last.apiFuelLevelEnd,
@@ -216,6 +222,9 @@ data class Trip(
                 parseInstant(firstStr(raw, "stoppedAt", "endedAt", "endDate", "stop.date", "end.date")),
                 parseInstant(me.str("date")),
             ).firstOrNull { it != null && !it.isBefore(EARLIEST) }
+            val done = raw.optBoolean("done", true)
+            // Bei laufenden Fahrten ist das nur der Stand beim letzten Abruf
+            val apiSocEnd = if (done) raw.arr("endEnergies").objects().firstWith("type", "Electric").num("level") else null
 
             return Trip(
                 key = entry.optString("key").ifBlank { keyOf(raw) },
@@ -235,7 +244,7 @@ data class Trip(
                 electricKwh = elC.num("consumption"),
                 avgFuel = avgFuel,
                 avgElectric = elC.num("avgConsumption"),
-                socEnd = m.num("otherEnergyLevel"),
+                socEnd = m.num("otherEnergyLevel") ?: apiSocEnd,
                 category = runCatching { TripCategory.valueOf(entry.optString("category")) }.getOrDefault(TripCategory.UNSET),
                 note = entry.optString("note"),
                 startAddress = storedAddress(entry, "startAddress", startPos) ?: myopAddress(ms),
@@ -250,7 +259,8 @@ data class Trip(
                 fuelLevelEnd = m.num("fuelLevel"),
                 apiFuelLevelStart = raw.arr("startEnergies").objects().firstWith("type", "Fuel").num("level"),
                 apiFuelLevelEnd = raw.arr("endEnergies").objects().firstWith("type", "Fuel").num("level"),
-                done = raw.optBoolean("done", true),
+                apiSocEnd = apiSocEnd,
+                done = done,
                 // Ohne Vermerk kann die Adresse vom vorläufigen Ende einer laufenden Fahrt stammen; myOpel-Adressen gelten
                 endAddressUnchecked = storedEnd.isNotBlank() && !entry.has("endAddress$AT") && storedEnd != myopAddress(me),
             )

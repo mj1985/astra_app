@@ -151,6 +151,76 @@ class EnergyLogTest {
         assertTrue(r.note!!.contains("geladen"))
     }
 
+    private fun apiTrip(key: String, startMin: Long, endMin: Long, km: Double, startKm: Double, socEnd: Double?) =
+        trip(key, startMin, endMin, km, startKm).copy(apiSocEnd = socEnd)
+
+    @Test
+    fun arrivalLevelFromTrip_givesEachTripItsOwnValue_evenWithChargingAfterTheLastOne() {
+        // Gemeldeter Fall: Nach dem Volladen meldet sich das Auto zwei Tage nicht, nach der letzten Fahrt wird
+        // eingesteckt. Bisher teilten sich alle Fahrten das Messpunkt-Paar und galten als „dazwischen geladen“.
+        val trips = listOf(
+            apiTrip("a", 0, 14, 4.7, 1000.0, 93.0),
+            apiTrip("b", 470, 477, 2.5, 1004.7, 85.0),
+            apiTrip("c", 482, 489, 2.1, 1007.2, 79.0),
+        )
+        val snaps = listOf(
+            EnergySnapshot(at(-780), 1000.0, 100.0, true),   // Laden abgeschlossen
+            EnergySnapshot(at(550), 1009.3, 65.0, true),     // erst eine Stunde nach Ankunft, schon beim Laden
+        )
+        val r = EnergyLog.compute(trips, snaps, 10.0)
+        assertEquals(0.7, r["a"]!!.kwh!!, 1e-9)
+        assertEquals(0.8, r["b"]!!.kwh!!, 1e-9)
+        assertEquals(0.6, r["c"]!!.kwh!!, 1e-9)
+        assertFalse(r.values.any { it.shared })
+        assertEquals(85.0, r["c"]!!.socStart!!, 1e-9)
+        assertEquals(at(477), r["c"]!!.socStartAt)
+        assertEquals(at(489), r["c"]!!.socEndAt)
+    }
+
+    @Test
+    fun arrivalLevelFromTrip_chargingBetweenTrips_isStillDetected() {
+        val trips = listOf(apiTrip("a", 0, 14, 4.7, 1000.0, 50.0), apiTrip("b", 2000, 2015, 4.7, 1004.7, 86.0))
+        val snaps = listOf(EnergySnapshot(at(-60), 1000.0, 57.0, false))
+        val r = EnergyLog.compute(trips, snaps, 10.0)
+        assertEquals(0.7, r["a"]!!.kwh!!, 1e-9)
+        assertNull(r["b"]!!.kwh)
+        assertTrue(r["b"]!!.note!!.contains("geladen"))
+    }
+
+    @Test
+    fun arrivalLevelFromTrip_shortTrip_doesNotStartAtItsOwnArrival() {
+        // Kürzer als die Toleranz von 3 Minuten: Die eigene Ankunft darf nicht als Startwert dienen
+        val trips = listOf(apiTrip("a", 0, 10, 4.0, 1000.0, 70.0), apiTrip("b", 20, 22, 0.3, 1004.0, 69.0))
+        val snaps = listOf(EnergySnapshot(at(-60), 1000.0, 76.0, false))
+        val r = EnergyLog.compute(trips, snaps, 10.0)
+        assertEquals(70.0, r["b"]!!.socStart!!, 1e-9)
+        assertEquals(69.0, r["b"]!!.socEnd!!, 1e-9)
+        assertEquals(0.1, r["b"]!!.kwh!!, 1e-9)
+    }
+
+    @Test
+    fun arrivalLevelFromTrip_beforeRecordingStarted_isNotUsed() {
+        // Ohne Messpunkte dazwischen bliebe ein Laden zwischen den Fahrten unbemerkt
+        val trips = listOf(apiTrip("a", 0, 14, 4.7, 1000.0, 50.0), apiTrip("b", 100, 114, 4.7, 1004.7, 45.0))
+        val r = EnergyLog.compute(trips, listOf(EnergySnapshot(at(200), 1009.4, 45.0, false)), 10.0)
+        assertNull(r["b"]!!.kwh)
+    }
+
+    @Test
+    fun apiSocEnd_isReadFromEndEnergies_onlyForFinishedTrips() {
+        fun parse(done: Boolean) = Trip.parse(
+            JSONObject().put("key", "k").put(
+                "raw", JSONObject().put("id", "k").put("done", done)
+                    .put("startEnergies", JSONArray().put(JSONObject().put("type", "Electric").put("level", 48)))
+                    .put("endEnergies", JSONArray().put(JSONObject().put("type", "Fuel").put("level", 100))
+                        .put(JSONObject().put("type", "Electric").put("level", 48))),
+            )
+        )
+        assertEquals(48.0, parse(true).apiSocEnd!!, 1e-9)
+        assertEquals(48.0, parse(true).socEnd!!, 1e-9)
+        assertNull(parse(false).apiSocEnd)
+    }
+
     @Test
     fun noSnapshots_givesNote() {
         val r = EnergyLog.compute(listOf(trip("a", 0, 30, 20.0, 1000.0)), listOf(EnergySnapshot(at(40), 1020.0, 60.0, false)), 10.0)["a"]!!

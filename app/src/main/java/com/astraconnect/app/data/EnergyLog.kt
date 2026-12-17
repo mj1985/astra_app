@@ -17,6 +17,8 @@ data class EnergySnapshot(
     val charging: Boolean,
     /** Tankstand in % (ab dieser Version mit aufgezeichnet – für das Tankbuch). */
     val fuel: Double? = null,
+    /** Kein Abruf, sondern der Akkustand bei Ankunft aus den Fahrtdaten (nur in [EnergyLog.compute], nie gespeichert). */
+    val fromTrip: Boolean = false,
 )
 
 /** Berechneter Akku-Verbrauch einer Fahrt. */
@@ -128,9 +130,10 @@ class EnergyLog(private val file: File) {
          */
         fun compute(trips: List<Trip>, snaps: List<EnergySnapshot>, capacityKwh: Double): Map<String, BatteryUse> {
             // Messpunkte nur mit Tankstand sagen über den Akku nichts
-            val sorted = snaps.filter { it.soc != null }.sortedBy { it.at }
+            val recorded = snaps.filter { it.soc != null }
             val result = mutableMapOf<String, BatteryUse>()
-            if (sorted.isEmpty()) return result
+            if (recorded.isEmpty()) return result
+            val sorted = (recorded + arrivals(trips, recorded.minOf { it.at })).sortedBy { it.at }
 
             /** Indizes der Messpunkte vor und nach einer Fahrt in [sorted]. */
             data class Window(val before: Int, val after: Int)
@@ -142,7 +145,13 @@ class EnergyLog(private val file: File) {
                 // Letzter Messpunkt bis Fahrtbeginn (mit Toleranz), dessen Kilometerstand nicht schon hinter dem Start liegt
                 val latest = start.plus(TOL)
                 var b = sorted.partitionPoint { it.at.isAfter(latest) } - 1
-                while (b >= 0 && !sorted[b].let { s -> s.mileage == null || t.startMileage == null || s.mileage <= t.startMileage + 1 }) b--
+                // Die Toleranz gilt für abgerufene Messpunkte (Uhren von Auto und Server); die Ankunft einer Fahrt muss
+                // vor dem Start liegen – sonst wäre es die eigene, wenn die Fahrt kürzer als die Toleranz war
+                while (b >= 0 && !sorted[b].let { s ->
+                        (s.mileage == null || t.startMileage == null || s.mileage <= t.startMileage + 1) &&
+                            !(s.fromTrip && s.at.isAfter(start))
+                    }
+                ) b--
                 if (b < 0) {
                     result[t.key] = BatteryUse(null, null, null, false,
                         "Kein Messpunkt vor dieser Fahrt (Aufzeichnung lief noch nicht).")
@@ -215,6 +224,20 @@ class EnergyLog(private val file: File) {
                 }
             }
             return result
+        }
+
+        /**
+         * Akkustand bei Ankunft laut Opel-Fahrtdaten ([Trip.apiSocEnd]) als zusätzliche Messpunkte. Damit hat jede
+         * Fahrt ihren eigenen Endstand, auch wenn sich das Auto danach lange nicht gemeldet hat – sonst teilten sich
+         * alle Fahrten bis zur nächsten Meldung ein Messpunkt-Paar, und ein Ladevorgang nach der letzten Fahrt
+         * machte sie alle unberechenbar. Erst ab [since] (Beginn der Aufzeichnung): Ein Laden zwischen zwei Fahrten
+         * erkennt man nur an den abgerufenen Messpunkten dazwischen.
+         */
+        private fun arrivals(trips: List<Trip>, since: Instant): List<EnergySnapshot> = trips.mapNotNull { t ->
+            val at = t.stoppedAt ?: return@mapNotNull null
+            val soc = t.apiSocEnd ?: return@mapNotNull null
+            if (!t.done || at.isBefore(since)) null
+            else EnergySnapshot(at, t.endMileage, soc, charging = false, fuel = null, fromTrip = true)
         }
     }
 }

@@ -50,8 +50,11 @@ object Demo {
     private const val K_GENERATED = "demo_generated_at"
     private const val K_VERSION = "demo_version"
 
-    /** Stand der erzeugten Daten; erhöhen, wenn neue Daten dazukommen (2: Wegpunkte). Ältere werden neu erzeugt. */
-    private const val VERSION = 2
+    /**
+     * Stand der erzeugten Daten; erhöhen, wenn neue Daten dazukommen (2: Wegpunkte, 3: Akkustand in den Fahrten).
+     * Ältere werden neu erzeugt.
+     */
+    private const val VERSION = 3
     private const val PLACES_BACKUP = "orte.vor-demo.json"
 
     /** Nach so langer Zeit werden die Daten beim Öffnen neu erzeugt, damit die Fahrten nicht veralten. */
@@ -329,8 +332,11 @@ object Demo {
                 .put("distance", r1(dist)).put("startMileage", r1(kmStart)).put("endMileage", r1(km))
                 .put("startPosition", point(from.pos)).put("stopPosition", point(to.pos))
                 .put("energyConsumptions", consumptions)
-                .put("startEnergies", JSONArray().put(JSONObject().put("type", "Fuel").put("level", fuelStart.roundToInt())))
-                .put("endEnergies", JSONArray().put(JSONObject().put("type", "Fuel").put("level", fuel.roundToInt())))
+                // Wie bei Opel: Akkustand bei Ankunft auch bei den Startwerten
+                .put("startEnergies", JSONArray().put(JSONObject().put("type", "Fuel").put("level", fuelStart.roundToInt()))
+                    .put(JSONObject().put("type", "Electric").put("level", soc.roundToInt())))
+                .put("endEnergies", JSONArray().put(JSONObject().put("type", "Fuel").put("level", fuel.roundToInt()))
+                    .put(JSONObject().put("type", "Electric").put("level", soc.roundToInt())))
                 .put("done", true)
             val entry = JSONObject().put("key", raw.getString("id")).put("raw", raw)
                 .put("category", category.name).put("note", note)
