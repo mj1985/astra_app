@@ -136,6 +136,20 @@ class PlaceBook(private val file: File) {
         write(o)
     }
 
+    /** Ersetzt alle Orte und Regeln durch die aus [o] (Format wie [toJson]) – für den Demo-Modus. */
+    @Synchronized
+    fun replaceAll(o: JSONObject) {
+        write(JSONObject().put("places", o.arr("places") ?: JSONArray()).put("rules", o.arr("rules") ?: JSONArray()))
+    }
+
+    /** Ersetzt alle Orte und Regeln. */
+    @Synchronized
+    fun replaceAll(places: List<Place>, rules: List<CategoryRule>) {
+        write(JSONObject())
+        places.forEach(::savePlace)
+        rules.forEach(::saveRule)
+    }
+
     companion object {
         /** Entfernung in Metern (Haversine). */
         fun distanceM(a: LatLon, b: LatLon): Double {

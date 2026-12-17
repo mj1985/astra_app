@@ -28,6 +28,8 @@ class SnapshotWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(c
         val http = Http.client
         val auth = AuthRepository(store, http)
         if (!auth.isLoggedIn) return Result.success()
+        // Demo: kein Abruf (das Demo-Fahrzeug gibt es bei Opel nicht) und keine Sicherung der erfundenen Daten
+        if (Demo.active(ctx)) return Result.success()
         // Ohne abgerufene Fahrzeugliste nur das gewählte (falls bekannt)
         val ids = Garage.vehicles(ctx).map { it.id }
             .ifEmpty { listOf(Garage.selectedId(ctx)).filter { it != Garage.UNASSIGNED } }

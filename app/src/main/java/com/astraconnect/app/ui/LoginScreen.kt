@@ -136,6 +136,18 @@ fun LoginScreen(vm: AppViewModel) {
                 modifier = Modifier.fillMaxWidth().height(52.dp),
             ) { Text("Mit MyOpel anmelden") }
 
+            OutlinedButton(
+                onClick = { vm.startDemo() },
+                enabled = !ui.loggingIn,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Demo ansehen (ohne Opel-Konto)") }
+            Text(
+                "Die Demo zeigt einen erfundenen Astra Plug-in-Hybrid mit sechs Wochen Fahrten, Lade- und Tankvorgängen. " +
+                    "Befehle werden nur vorgespielt; nichts geht an Opel.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             TextButton(onClick = { advanced = !advanced }) {
                 Icon(if (advanced) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore, null)
                 Text("  API-Zugang & manueller Login")

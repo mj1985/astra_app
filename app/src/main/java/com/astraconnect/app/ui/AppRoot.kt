@@ -19,6 +19,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -47,6 +49,7 @@ import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -61,6 +64,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -203,10 +207,14 @@ private fun MainScreen(vm: AppViewModel) {
                 }
                 HorizontalDivider()
                 NavigationDrawerItem(
-                    label = { Text("Abmelden") },
+                    label = { Text(if (ui.demo) "Demo beenden" else "Abmelden") },
                     icon = { Icon(Icons.AutoMirrored.Filled.Logout, null) },
                     selected = false,
-                    onClick = { scope.launch { drawer.close() }; confirmLogout = true },
+                    onClick = {
+                        scope.launch { drawer.close() }
+                        // In der Demo geht nichts verloren – ohne Rückfrage beenden
+                        if (ui.demo) vm.endDemo() else confirmLogout = true
+                    },
                     modifier = Modifier.padding(12.dp),
                 )
             }
@@ -253,7 +261,9 @@ private fun MainScreen(vm: AppViewModel) {
                 }
             },
         ) { pad ->
-            Box(Modifier.fillMaxSize().padding(pad)) {
+            Column(Modifier.fillMaxSize().padding(pad)) {
+            if (ui.demo) DemoBanner(onEnd = vm::endDemo)
+            Box(Modifier.fillMaxWidth().weight(1f)) {
                 when (dest) {
                     Dest.OVERVIEW -> OverviewScreen(vm, onNavigate = { dest = it })
                     Dest.REMOTE -> RemoteScreen(vm)
@@ -269,10 +279,11 @@ private fun MainScreen(vm: AppViewModel) {
                     Dest.RAW -> RawDataScreen(vm)
                 }
             }
+            }
         }
     }
 
-    if (confirmLogout) {
+    if (confirmLogout && !ui.demo) {
         AlertDialog(
             onDismissRequest = { confirmLogout = false },
             title = { Text("Wirklich abmelden?") },
@@ -285,5 +296,24 @@ private fun MainScreen(vm: AppViewModel) {
             confirmButton = { TextButton(onClick = { confirmLogout = false; vm.logout() }) { Text("Abmelden") } },
             dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("Abbrechen") } },
         )
+    }
+}
+
+/** Hinweis über jedem Bildschirm, solange die Demo läuft. */
+@Composable
+private fun DemoBanner(onEnd: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.tertiaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 8.dp, top = 2.dp, bottom = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Demo-Modus – alle Daten sind erfunden",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onEnd) { Text("Beenden") }
+        }
     }
 }

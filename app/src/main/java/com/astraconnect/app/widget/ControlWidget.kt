@@ -25,6 +25,7 @@ import com.astraconnect.app.R
 import com.astraconnect.app.data.AuthExpiredException
 import com.astraconnect.app.data.AuthRepository
 import com.astraconnect.app.data.ChargeLimit
+import com.astraconnect.app.data.Demo
 import com.astraconnect.app.data.Garage
 import com.astraconnect.app.data.Http
 import com.astraconnect.app.data.Notifier
@@ -237,6 +238,10 @@ class WidgetCommandWorker(ctx: Context, params: WorkerParameters) : CoroutineWor
         /** Nach dem Befehl abgerufener Stand – fürs Ladelimit am Ende. */
         var fresh: Pair<String, VehicleStatus>? = null
         try {
+            if (Demo.active(ctx)) {
+                report(failed, "Im Demo-Modus gehen Befehle nur in der App (dort nur vorgespielt).")
+                return Result.success()
+            }
             if (!auth.isLoggedIn) {
                 report(failed, "Nicht bei Opel angemeldet – bitte die App öffnen.")
                 return Result.success()

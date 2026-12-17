@@ -24,8 +24,8 @@ object Garage {
     /** Platzhalter, solange noch kein Fahrzeug aus dem Konto bekannt ist. */
     const val UNASSIGNED = "_"
 
-    private const val K_SELECTED = "vehicle_id"
-    private const val K_VEHICLES = "cache_vehicles"
+    internal const val K_SELECTED = "vehicle_id"
+    internal const val K_VEHICLES = "cache_vehicles"
     private const val K_MIGRATED = "garage_migrated"
 
     /** Dateien, die früher direkt im App-Ordner lagen und jetzt je Fahrzeug abgelegt werden. */

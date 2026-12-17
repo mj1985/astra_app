@@ -36,6 +36,8 @@ nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
 - **Benachrichtigungen:** Laden fertig, Tankvorgang erkannt (Preis eintragen), Auto offen, 12-V-Batterie schwach,
   Wartung fällig; neue Fahrten, Tank- und Ladevorgänge als Zahl in der Leiste unten
 - **Außerdem:** mehrere Fahrzeuge, Bereiche passend zur Antriebsart, tägliche Datensicherung, API-Rohdaten
+- **Demo-Modus:** auf der Anmeldeseite „Demo ansehen“ – ein erfundener Astra Plug-in-Hybrid mit sechs Wochen Fahrten,
+  Lade- und Tankvorgängen, ohne Opel-Konto. Befehle werden nur vorgespielt; eigene Orte und Daten bleiben unberührt
 
 
 ## FAQ

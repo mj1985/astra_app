@@ -20,6 +20,7 @@ import com.astraconnect.app.data.ChargeEntry
 import com.astraconnect.app.data.ChargeRow
 import com.astraconnect.app.data.ClimateProgram
 import com.astraconnect.app.data.CostModel
+import com.astraconnect.app.data.Demo
 import com.astraconnect.app.data.FuelEntry
 import com.astraconnect.app.data.FuelRow
 import com.astraconnect.app.data.Garage
@@ -90,6 +91,8 @@ data class CommandEntry(
 
 data class UiState(
     val loggedIn: Boolean,
+    /** Demo-Modus: erfundenes Fahrzeug, keine Verbindung zu Opel (siehe [Demo]). */
+    val demo: Boolean = false,
     val loading: Boolean = false,
     val loggingIn: Boolean = false,
     val error: String? = null,
@@ -199,10 +202,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     var ui by mutableStateOf(
         UiState(
-            loggedIn = auth.isLoggedIn,
+            loggedIn = auth.isLoggedIn || Demo.active(app),
+            demo = Demo.active(app),
             profile = VehicleProfile.load(app, Garage.selectedId(app)),
             backgroundEnabled = prefs.getBoolean("bg_enabled", true),
-            remoteActivated = remote.isActivated,
+            remoteActivated = remote.isActivated || Demo.active(app),
             places = placeBook.places(),
             rules = placeBook.rules(),
             prices = settings.prices,
@@ -222,7 +226,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         ui = withStoredStatus(ui)
         loadStoredData()
         if (ui.loggedIn) {
-            SnapshotWorker.schedule(app, ui.backgroundEnabled)
+            if (!ui.demo) SnapshotWorker.schedule(app, ui.backgroundEnabled)
             refresh()
         }
         viewModelScope.launch {
@@ -249,6 +253,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun onAuthCode(code: String) = viewModelScope.launch {
         ui = ui.copy(loggingIn = true, error = null)
         try {
+            if (ui.demo) leaveDemo()
             auth.exchangeCode(code)
             Notifier.loginRestored(getApplication())
             ui = ui.copy(loggedIn = true, loggingIn = false)
@@ -262,6 +267,112 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     fun showError(msg: String?) {
         ui = ui.copy(error = msg)
+    }
+
+    // ------------------------------------------------------------------ Demo
+
+    /** Demo starten: erfundenes Fahrzeug mit Fahrten, Lade- und Tankvorgängen anlegen und anzeigen. */
+    fun startDemo() = viewModelScope.launch {
+        val app = getApplication<Application>()
+        ui = ui.copy(loggingIn = true, error = null)
+        try {
+            withContext(Dispatchers.IO) { Demo.install(app) }
+        } catch (e: Exception) {
+            ui = ui.copy(loggingIn = false, error = "Demo konnte nicht gestartet werden: ${e.message ?: e}")
+            return@launch
+        }
+        ui = ui.copy(
+            loggedIn = true, loggingIn = false, demo = true, remoteActivated = true, smsRequested = false,
+            commands = emptyList(), remoteInfo = null, tripsInfo = null, tripsFailed = false, navResults = emptyList(), navInfo = null,
+            trips = emptyList(), fuelEntries = emptyList(), chargeEntries = emptyList(),
+            battery = emptyMap(), snapshots = emptyList(), snapshotCount = 0, lastSnapshot = null,
+            fuelSeenUntil = null, chargesSeenUntil = null,
+        )
+        restoreCache()
+        ui = withStoredStatus(ui)
+        reloadPlaces()
+        loadStoredData()
+        Widgets.updateAll(app)
+    }
+
+    /** Demo beenden: erfundene Daten löschen, eigene Orte zurück, Anmeldeseite zeigen. */
+    fun endDemo() = viewModelScope.launch {
+        leaveDemo()
+        Widgets.updateAll(getApplication())
+    }
+
+    private suspend fun leaveDemo() {
+        val app = getApplication<Application>()
+        refreshJob?.cancel()
+        storedJob?.cancel()
+        batteryJob?.cancel()
+        withContext(Dispatchers.IO) { Demo.uninstall(app) }
+        ui = withStoredStatus(
+            ui.copy(
+                loggedIn = false, demo = false, loading = false, vehicles = emptyList(), selectedId = null,
+                rawVehicles = null, remoteActivated = remote.isActivated, commands = emptyList(), remoteInfo = null,
+                tripsInfo = null, navResults = emptyList(), navInfo = null,
+                trips = emptyList(), fuelEntries = emptyList(), chargeEntries = emptyList(),
+                battery = emptyMap(), snapshots = emptyList(), snapshotCount = 0, lastSnapshot = null,
+            ),
+        )
+        restoreCache()
+        reloadPlaces()
+        loadStoredData()
+    }
+
+    /** In der Demo gibt es keinen Abruf: kurz „lädt“, dann der gespeicherte Stand mit frischer Uhrzeit. */
+    private suspend fun demoRefresh() {
+        val self = currentCoroutineContext()[Job]
+        ui = ui.copy(loading = true, error = null)
+        try {
+            val app = getApplication<Application>()
+            val regenerated = withContext(Dispatchers.IO) {
+                // Nach einigen Stunden neu erzeugen, sonst lägen die letzten Fahrten immer weiter zurück
+                Demo.refreshIfOld(app) || run {
+                    val vs = VehicleSettings(app, Demo.VEHICLE_ID)
+                    vs.cachedStatus?.let { vs.cacheStatus(it.put("lastUpdate", Instant.now().toString()), maintenance = null) }
+                    false
+                }
+            }
+            delay(600)
+            if (!ui.demo) return
+            ui = withStoredStatus(ui)
+            if (regenerated) {
+                reloadPlaces()
+                loadStoredData()
+            }
+        } finally {
+            if (refreshJob === self) ui = ui.copy(loading = false)
+        }
+    }
+
+    /** Vorgespielter Fernbefehl: dieselben Schritte wie beim Auto, danach der passende Stand. */
+    private fun demoCommand(id: String, service: String, params: JSONObject) = viewModelScope.launch {
+        fun step(status: String, final: Boolean = false) {
+            ui = ui.copy(commands = ui.commands.map { if (it.id == id) it.copy(status = status, final = final, success = final) else it })
+        }
+        ui = ui.copy(remoteBusy = false)
+        delay(800)
+        step("Vom Server angenommen")
+        delay(1500)
+        val app = getApplication<Application>()
+        withContext(Dispatchers.IO) {
+            val vs = VehicleSettings(app, Demo.VEHICLE_ID)
+            vs.cachedStatus?.let { vs.cacheStatus(Demo.applyCommand(it, service, params, Instant.now()), maintenance = null) }
+        }
+        step("Erfolgreich ausgeführt (Demo)", final = true)
+        if (!ui.demo) return@launch
+        ui = withStoredStatus(ui)
+        onCommandSuccess.remove(id)?.invoke()
+        Widgets.updateAll(app)
+    }
+
+    /** Sicherung im Demo-Modus gesperrt – sie enthielte erfundene Daten statt der eigenen. */
+    private fun backupBlockedByDemo(): Boolean {
+        if (!ui.demo) return false
+        ui = ui.copy(backupInfo = "Im Demo-Modus nicht verfügbar.")
+        return true
     }
 
     // ------------------------------------------------------------------ Status
@@ -286,6 +397,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun doRefresh() {
+        if (ui.demo) return demoRefresh()
         val self = currentCoroutineContext()[Job]
         ui = ui.copy(loading = true, error = null)
         try {
@@ -465,6 +577,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return@launch
         }
         ui = ui.copy(tripsSyncing = true, tripsInfo = null, tripsFailed = false)
+        if (ui.demo) {
+            delay(800)
+            ui = ui.copy(tripsSyncing = false, tripsInfo = "Keine neuen Fahrten (Demo).")
+            return@launch
+        }
         // Fest an dieses Fahrzeug gebunden – auch wenn während des Abrufs umgeschaltet wird
         val store = Stores.trips(getApplication(), vehicleId)
         val settings = VehicleSettings(getApplication(), vehicleId)
@@ -786,6 +903,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val v = p.copy(percent = p.percent.coerceIn(ChargeLimitPrefs.MIN_PCT, ChargeLimitPrefs.MAX_PCT))
         vehicleSettings.chargeLimit = v
         ui = ui.copy(chargeLimit = v)
+        if (ui.demo) return
         // Gleich prüfen – vielleicht ist das neue Limit schon erreicht
         val id = vid
         ui.status?.let { s -> viewModelScope.launch(Dispatchers.IO) { ChargeLimit.check(getApplication(), id, s) } }
@@ -799,6 +917,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ Datensicherung
 
     fun exportBackup(uri: Uri) = viewModelScope.launch {
+        if (backupBlockedByDemo()) return@launch
         ui = ui.copy(backupInfo = runCatching {
             withContext(Dispatchers.IO) { backup.writeTo(uri) }
             "Sicherung gespeichert."
@@ -806,6 +925,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun importBackup(uri: Uri) = viewModelScope.launch {
+        if (backupBlockedByDemo()) return@launch
         ui = ui.copy(backupInfo = runCatching {
             val r = withContext(Dispatchers.IO) { backup.readFrom(uri) }
             ui = withStoredStatus(ui.copy(prices = settings.prices, bottomBar = settings.bottomBar, themeMode = settings.themeMode))
@@ -817,6 +937,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Ordner für die automatische tägliche Sicherung (null = ausschalten). */
     fun setBackupFolder(uri: Uri?) {
+        if (backupBlockedByDemo()) return
         val cr = getApplication<Application>().contentResolver
         val flags = android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
         settings.backupTreeUri?.let { old -> runCatching { cr.releasePersistableUriPermission(Uri.parse(old), flags) } }
@@ -827,6 +948,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun backupNow() = viewModelScope.launch {
+        if (backupBlockedByDemo()) return@launch
         val ok = runCatching { withContext(Dispatchers.IO) { backup.autoBackup(force = true) } }
         ui = ui.copy(
             lastBackup = settings.lastBackupAt,
@@ -913,6 +1035,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun resetRemote() {
+        if (ui.demo) {
+            ui = ui.copy(remoteInfo = "Im Demo-Modus nicht verfügbar.")
+            return
+        }
         remote.reset()
         ui = ui.copy(remoteActivated = false, smsRequested = false, commands = emptyList(), remoteInfo = null)
     }
@@ -1015,6 +1141,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             remoteBusy = true,
             commands = listOf(CommandEntry(id, name, Instant.now(), "Gesendet …", false, false)) + ui.commands.take(19),
         )
+        if (ui.demo) {
+            demoCommand(id, service, params)
+            return
+        }
         fun notSent(reason: String?) {
             onCommandSuccess.remove(id)
             ui = ui.copy(commands = ui.commands.map {
@@ -1109,6 +1239,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 )
             }
             try {
+                if (ui.demo) {
+                    delay(800)
+                    update("Opel hat das Ziel angenommen …", false, false)
+                    ui = ui.copy(navSending = false)
+                    delay(2000)
+                    update("Ziel ist im Navi angekommen (Demo).", true, true)
+                    return@launch
+                }
                 if (api.navigationSupported(vehicleId) == false) {
                     update("Nicht gesendet: Laut Opel unterstützt dieses Fahrzeug das Senden von Zielen nicht.", true, false)
                     return@launch
@@ -1137,6 +1275,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     // ------------------------------------------------------------------ Abmelden
 
     fun logout() {
+        if (ui.demo) {
+            endDemo()
+            return
+        }
         remote.reset()
         auth.logout()
         SnapshotWorker.schedule(getApplication(), false)
