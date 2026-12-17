@@ -416,7 +416,7 @@ object Demo {
         }
 
         fun run(): Data {
-            val today = LocalDate.ofInstant(now, zone)
+            val today = now.atZone(zone).toLocalDate()   // LocalDate.ofInstant erst ab API 34
             val first = today.minusDays(DAYS - 1L)
             // Dienstfahrten nach Würzburg: alle zwei Wochen, die letzte vor gut einer Woche
             val longTrips = setOf(today.minusDays(37), today.minusDays(23), today.minusDays(9))
