@@ -75,6 +75,30 @@ class PowertrainTest {
     }
 
     @Test
+    fun astraPhev_faceliftByModelYear() {
+        /** Astra Plug-in-Hybrid mit Modelljahr-Code [year] an Stelle 10. */
+        fun phevVin(year: Char) = "VXKF3DGXT${year}1234567"
+        assertEquals("astra-l-phev", CarCatalog.candidates(phevVin('S'), Powertrain.PHEV).preselected?.id) // 2025
+
+        val facelift = VehicleProfile.resolve(null, null, null, null, phevVin('T'), status(80.0, 50.0))
+        assertEquals("astra-l-phev-fl", facelift.model?.id)
+        assertFalse(facelift.modelConfirmed) // nur vorausgewählt – die Übersicht fragt nach
+        assertEquals(14.0, facelift.capacityKwh, 1e-9) // 17,0 brutto laut ADAC
+        assertEquals(40.0, facelift.tankLiters, 1e-9)
+
+        // Vorgänger bleibt als zweite Wahl in der Liste
+        assertEquals(
+            listOf("astra-l-phev-fl", "astra-l-phev"),
+            CarCatalog.candidates(phevVin('T'), Powertrain.PHEV).variants.map { it.id },
+        )
+
+        // Eigene Werte des Facelifts entscheiden, auch wenn das VIN-Jahr für den Vorgänger spräche
+        val own = VehicleProfile.resolve(null, 14.0, 40.0, null, phevVin('S'), status(80.0, 50.0))
+        assertEquals("astra-l-phev-fl", own.model?.id)
+        assertTrue(own.modelConfirmed)
+    }
+
+    @Test
     fun astraMildHybrid_countsAsCombustion() {
         val p = VehicleProfile.resolve(null, null, null, null, astraMhevFaceliftVin, status(null, 60.0))
         assertEquals(Powertrain.ICE, p.powertrain)

@@ -51,10 +51,13 @@ object CarCatalog {
     const val OPEN = 2099
 
     val VARIANTS: List<CarVariant> = listOf(
-        // Astra L
-        CarVariant("astra-l-phev", "Astra", "Astra Plug-in-Hybrid", "auch Sports Tourer und GSe", Powertrain.PHEV, 2022..OPEN,
-            usableKwh = 10.2, tankLiters = 42.0), // 12,4 kWh brutto, davon ca. 82 % nutzbar
-        // Facelift ab Modelljahr 2026 (10. VIN-Zeichen T), vorher bis 2025 (S); sonst unterscheidet die VIN nichts
+        // Astra L – Facelift ab Modelljahr 2026 (10. VIN-Zeichen T), vorher bis 2025 (S); sonst unterscheidet die VIN nichts
+        CarVariant("astra-l-phev", "Astra", "Astra Plug-in-Hybrid", "vor dem Facelift, auch Sports Tourer und GSe", Powertrain.PHEV,
+            2022..2025, usableKwh = 10.2, tankLiters = 42.0), // 12,4 kWh brutto, davon ca. 82 % nutzbar
+        // Facelift (Modellstart 03/2026, 196 PS): Akku 17,0 kWh brutto, 14,0 netto, Tank 40 l – laut ADAC-Autokatalog
+        // („Opel Astra 1.6 Turbo Hybrid Ultimate eDCT (ab 03/26)“)
+        CarVariant("astra-l-phev-fl", "Astra", "Astra Plug-in-Hybrid", "Facelift", Powertrain.PHEV, 2026..OPEN,
+            usableKwh = 14.0, tankLiters = 40.0),
         CarVariant("astra-l-ev", "Astra", "Astra Electric", "vor dem Facelift", Powertrain.BEV, 2023..2025, usableKwh = 50.8),
         CarVariant("astra-l-ev-fl", "Astra", "Astra Electric", "Facelift", Powertrain.BEV, 2026..OPEN, usableKwh = 55.4),
         CarVariant("astra-l", "Astra", "Astra", "Benziner oder Diesel", Powertrain.ICE, 2022..OPEN, tankLiters = 52.0),
