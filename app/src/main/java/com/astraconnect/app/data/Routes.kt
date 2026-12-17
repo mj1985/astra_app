@@ -87,6 +87,16 @@ class TrackLog(private val file: File) {
         return if (i < j) list.subList(i, j).toList() else emptyList()
     }
 
+    /** Mehrere Standorte auf einmal ergänzen (Demo-Modus); gleiche Zeitpunkte nur einmal. */
+    @Synchronized
+    fun addAll(points: List<TrackPoint>) {
+        val list = all()
+        val known = list.map { it.at }.toHashSet()
+        points.filter { known.add(it.at) }.forEach { list += it }
+        list.sortBy { it.at }
+        save(list)
+    }
+
     @Synchronized
     fun points(): List<TrackPoint> = all().toList()
 

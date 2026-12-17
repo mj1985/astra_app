@@ -48,6 +48,10 @@ object Demo {
     private const val K_PREV_VEHICLE = "demo_prev_vehicle"
     private const val K_PREV_VEHICLES = "demo_prev_vehicles"
     private const val K_GENERATED = "demo_generated_at"
+    private const val K_VERSION = "demo_version"
+
+    /** Stand der erzeugten Daten; erhöhen, wenn neue Daten dazukommen (2: Wegpunkte). Ältere werden neu erzeugt. */
+    private const val VERSION = 2
     private const val PLACES_BACKUP = "orte.vor-demo.json"
 
     /** Nach so langer Zeit werden die Daten beim Öffnen neu erzeugt, damit die Fahrten nicht veralten. */
@@ -62,6 +66,37 @@ object Demo {
     private val STATION = Site(LatLon(50.11750, 8.72400), "Tankstelle, 60314 Frankfurt am Main")
     private val FELDBERG = Site(LatLon(50.23250, 8.45730), "Großer Feldberg, 61389 Schmitten")
     private val WUERZBURG = Site(LatLon(49.79300, 9.92900), "Residenzplatz, 97070 Würzburg")
+
+    /**
+     * Grobe Strecken zwischen den Orten (Stützpunkte ohne Start und Ziel), in einer Richtung – die Rückfahrt nimmt sie
+     * umgekehrt. Daraus entstehen die Wegpunkte, die die App sonst während der Fahrt etwa alle 2 Minuten aufzeichnet.
+     */
+    private val ROUTES: Map<Pair<Site, Site>, List<LatLon>> = mapOf(
+        // Alleenring, Miquelallee, A66
+        (HOME to WORK) to listOf(
+            LatLon(50.1262, 8.6868), LatLon(50.1279, 8.6780), LatLon(50.1290, 8.6650), LatLon(50.1300, 8.6520),
+            LatLon(50.1312, 8.6420), LatLon(50.1340, 8.6250), LatLon(50.1375, 8.6080), LatLon(50.1440, 8.5860),
+            LatLon(50.1445, 8.5780),
+        ),
+        (HOME to SHOP) to listOf(LatLon(50.1262, 8.6985), LatLon(50.1290, 8.7040)),
+        (HOME to STATION) to listOf(LatLon(50.1205, 8.6990), LatLon(50.1188, 8.7100), LatLon(50.1180, 8.7180)),
+        // Eschersheim, Oberursel, Hohemark, Sandplacken
+        (HOME to FELDBERG) to listOf(
+            LatLon(50.1330, 8.6880), LatLon(50.1450, 8.6760), LatLon(50.1560, 8.6640), LatLon(50.1700, 8.6400),
+            LatLon(50.1850, 8.6110), LatLon(50.2000, 8.5800), LatLon(50.2120, 8.5560), LatLon(50.2280, 8.5300),
+            LatLon(50.2460, 8.5060), LatLon(50.2410, 8.4800), LatLon(50.2340, 8.4640),
+        ),
+        // Hanauer Landstraße, Offenbacher Kreuz, A3 über Aschaffenburg und den Spessart
+        (HOME to WUERZBURG) to listOf(
+            LatLon(50.1180, 8.7150), LatLon(50.1120, 8.7480), LatLon(50.0950, 8.7750), LatLon(50.0800, 8.7900),
+            LatLon(50.0730, 8.8600), LatLon(50.0500, 8.9650), LatLon(50.0100, 9.0600), LatLon(49.9880, 9.1200),
+            LatLon(49.9990, 9.2000), LatLon(49.9300, 9.3650), LatLon(49.8920, 9.4300), LatLon(49.8350, 9.5700),
+            LatLon(49.7800, 9.7100), LatLon(49.7500, 9.8400), LatLon(49.7570, 9.9250), LatLon(49.7750, 9.9350),
+        ),
+    )
+
+    private fun via(from: Site, to: Site): List<LatLon> =
+        ROUTES[from to to] ?: ROUTES[to to from]?.reversed() ?: emptyList()
 
     // ------------------------------------------------------------------ Ein- und Ausschalten
 
@@ -100,6 +135,7 @@ object Demo {
         val costs = Stores.costs(ctx, VEHICLE_ID)
         d.fuel.forEach(costs::saveFuel)
         d.charges.forEach(costs::saveCharge)
+        Stores.track(ctx, VEHICLE_ID).addAll(d.track)
         Stores.places(ctx).replaceAll(d.places, d.rules)
 
         // Ein paar Vorgänge als neu zeigen (Zahlen an „Fahrten“, „Laden“, „Tanken“)
@@ -108,16 +144,21 @@ object Demo {
         val sessions = History.chargeSessions(energy.all(), CAPACITY_KWH).filter { !it.ongoing }.map { it.start }
         vs.chargesSeenUntil = sessions.getOrNull(2)
         vs.fuelSeenUntil = History.refuels(emptyList(), energy.all(), TANK_L).firstOrNull()?.at?.minusSeconds(1)
-        vs.prefs.edit().putLong(K_GENERATED, now.toEpochMilli()).apply()
+        vs.prefs.edit().putLong(K_GENERATED, now.toEpochMilli()).putInt(K_VERSION, VERSION).apply()
         // Kein „Tankvorgang erkannt“ für die erfundenen Tankvorgänge
         Garage.notifyState(ctx, VEHICLE_ID).edit().putLong("refuel_until", now.toEpochMilli()).apply()
     }
 
-    /** Liegt das Erzeugen länger zurück, die Daten neu erzeugen; true, wenn das geschehen ist. */
+    /**
+     * Liegt das Erzeugen länger zurück oder stammen die Daten von einer älteren App-Version, die Daten neu erzeugen;
+     * true, wenn das geschehen ist.
+     */
     fun refreshIfOld(ctx: Context, now: Instant = Instant.now()): Boolean {
         if (!active(ctx)) return false
-        val at = VehicleSettings(ctx, VEHICLE_ID).prefs.getLong(K_GENERATED, 0L)
-        if (now.toEpochMilli() - at < REGENERATE_AFTER.toMillis()) return false
+        val prefs = VehicleSettings(ctx, VEHICLE_ID).prefs
+        val at = prefs.getLong(K_GENERATED, 0L)
+        val fresh = now.toEpochMilli() - at < REGENERATE_AFTER.toMillis()
+        if (fresh && prefs.getInt(K_VERSION, 1) == VERSION) return false
         install(ctx, now)
         return true
     }
@@ -205,6 +246,8 @@ object Demo {
         val charges: List<ChargeEntry>,
         val places: List<Place>,
         val rules: List<CategoryRule>,
+        /** Wegpunkte während der Fahrten (Streckenverlauf auf Karte und in den Fahrtdetails). */
+        val track: List<TrackPoint>,
     )
 
     private const val HOME_KW = 3.6
@@ -295,7 +338,47 @@ object Demo {
                 .put("endAddress", to.address).put("endAddressAt", JSONArray().put(to.pos.lat).put(to.pos.lon))
             if (auto) entry.put("auto", true)
             trips.put(entry)
+            follow(from, to, begin, end)
             snap(end, false)
+        }
+
+        /** Eigener Zufall für die Wegpunkte – so bleiben Fahrten, Ladestände und Tankvorgänge davon unberührt. */
+        val trackRnd = Random(11)
+        val track = mutableListOf<TrackPoint>()
+
+        /**
+         * Wegpunkte einer Fahrt wie beim Mitverfolgen in der App: der erste nach gut 1,5 Minuten, dann etwa alle
+         * 2 Minuten, gleichmäßig entlang der Strecke, mit ein paar Metern GPS-Streuung.
+         */
+        fun follow(from: Site, to: Site, begin: Instant, end: Instant) {
+            val line = listOf(from.pos) + via(from, to) + listOf(to.pos)
+            val seg = line.zipWithNext { a, b -> PlaceBook.distanceM(a, b) }
+            val total = seg.sum()
+            val secs = Duration.between(begin, end).seconds
+            var t = 90L + trackRnd.nextInt(60)
+            while (t < secs - 45) {
+                val p = along(line, seg, total * t / secs)
+                track += TrackPoint(
+                    begin.plusSeconds(t),
+                    LatLon(p.lat + (trackRnd.nextDouble() - 0.5) * 0.0003, p.lon + (trackRnd.nextDouble() - 0.5) * 0.0004),
+                )
+                t += 110L + trackRnd.nextInt(30)
+            }
+        }
+
+        /** Punkt [m] Meter entlang der Linie [line] (Abschnittslängen [seg]). */
+        fun along(line: List<LatLon>, seg: List<Double>, m: Double): LatLon {
+            var rest = m
+            for (i in seg.indices) {
+                if (rest <= seg[i] || i == seg.lastIndex) {
+                    val f = if (seg[i] > 0) (rest / seg[i]).coerceIn(0.0, 1.0) else 0.0
+                    val a = line[i]
+                    val b = line[i + 1]
+                    return LatLon(a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f)
+                }
+                rest -= seg[i]
+            }
+            return line.last()
         }
 
         fun plugIn(time: Instant) {
@@ -370,7 +453,7 @@ object Demo {
                     charge(time(22, 0).toInstant(), HOME_KW)
                 }
             }
-            return Data(vehicles(), status(), trips, snaps, fuelEntries(), chargeEntries(today), places(), rules())
+            return Data(vehicles(), status(), trips, snaps, fuelEntries(), chargeEntries(today), places(), rules(), track)
         }
 
         /** Preise zu allen Tankvorgängen außer dem letzten – den trägt man in der Demo selbst ein. */

@@ -74,6 +74,40 @@ class DemoTest {
     }
 
     @Test
+    fun generate_everyTripHasWaypointsAlongTheWay() {
+        val d = Demo.generate(now, zone)
+        val trips = d.trips.objects().map { Trip.parseSingle(it) }
+
+        // Über die Datei wie in der App: nichts geht verloren, alles nach Zeit sortiert
+        val file = tmp.newFile()
+        TrackLog(file).apply {
+            addAll(d.track)
+            addAll(d.track)   // doppelt ergänzt bleibt einfach
+        }
+        val track = TrackLog(file).points()
+        assertEquals(d.track.size, track.size)
+        assertEquals(track.sortedBy { it.at }, track)
+
+        for (t in trips) {
+            val pts = TripRoute.pointsOf(t, track)
+            val secs = Duration.between(t.startedAt, t.stoppedAt).seconds
+            // Etwa alle 2 Minuten ein Punkt (110–140 s Abstand), alle innerhalb der Fahrt
+            assertTrue("${t.key}: ${pts.size} Punkte in $secs s", pts.size >= secs / 140 - 2 && pts.size <= secs / 110)
+            pts.forEach { assertTrue(it.at.isAfter(t.startedAt) && it.at.isBefore(t.stoppedAt)) }
+            pts.zipWithNext().forEach { (a, b) -> assertTrue(Duration.between(a.at, b.at).seconds in 110..140) }
+            assertNotNull("${t.key} ohne Streckenverlauf", TripRoute.fromTrack(t, track))
+
+            // Keine Sprünge: zwischen zwei Punkten höchstens so weit, wie man in der Zeit mit 160 km/h kommt
+            val all = listOfNotNull(t.startPos) + pts.map { it.pos } + listOfNotNull(t.endPos)
+            all.zipWithNext().forEach { (a, b) -> assertTrue(PlaceBook.distanceM(a, b) < 160 / 3.6 * 150) }
+        }
+
+        // Die Fahrt nach Würzburg hat einen langen, durchgehenden Verlauf
+        val wue = trips.first { it.endAddress?.contains("Würzburg") == true }
+        assertTrue(TripRoute.pointsOf(wue, track).size > 30)
+    }
+
+    @Test
     fun generate_isTheSameForTheSameTime() {
         val a = Demo.generate(now, zone)
         val b = Demo.generate(now, zone)
