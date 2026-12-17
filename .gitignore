@@ -6,4 +6,4 @@ local.properties
 *.iml
 captures/
 .kotlin/
-myopel/
+/decompiled/
