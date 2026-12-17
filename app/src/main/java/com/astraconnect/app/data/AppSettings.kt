@@ -119,20 +119,29 @@ class VehicleSettings(context: Context, val vehicleId: String) {
         cachedStatus?.let { storePending(it, Instant.now(), fromServer = false) }
     }
 
+    /** Ladelimit im Auto, das das Auto bestätigt hat; trägt es in den gespeicherten Status ein. */
+    fun setPendingCarLimit(p: PendingChanges.CarLimit) = synchronized(LOCK) {
+        prefs.edit().putString(K_PENDING_CAR_LIMIT, PendingChanges.encode(p)).apply()
+        cachedStatus?.let { storePending(it, Instant.now(), fromServer = false) }
+    }
+
     private fun storePending(status: JSONObject, now: Instant, fromServer: Boolean): JSONObject {
         val charge = PendingChanges.decodeChargeStart(prefs.getString(K_PENDING_CHARGE, null))
         val climate = PendingChanges.decodeClimate(prefs.getString(K_PENDING_CLIMATE, null))
-        val r = PendingChanges.apply(status, charge, climate, now, fromServer)
+        val carLimit = PendingChanges.decodeCarLimit(prefs.getString(K_PENDING_CAR_LIMIT, null))
+        val r = PendingChanges.apply(status, charge, climate, now, fromServer, carLimit)
         prefs.edit().apply {
             putString("cache_status", r.status.toString())
             if (r.chargeStart == null) remove(K_PENDING_CHARGE)
             if (r.climate == null) remove(K_PENDING_CLIMATE)
+            if (r.carLimit == null) remove(K_PENDING_CAR_LIMIT)
         }.apply()
         return r.status
     }
 
     fun clearCache() {
-        prefs.edit().remove("cache_status").remove("cache_maint").remove(K_PENDING_CHARGE).remove(K_PENDING_CLIMATE).apply()
+        prefs.edit().remove("cache_status").remove("cache_maint").remove(K_PENDING_CHARGE).remove(K_PENDING_CLIMATE)
+            .remove(K_PENDING_CAR_LIMIT).apply()
     }
 
     /**
@@ -217,6 +226,7 @@ class VehicleSettings(context: Context, val vehicleId: String) {
     private companion object {
         const val K_PENDING_CHARGE = "pending_charge_start"
         const val K_PENDING_CLIMATE = "pending_climate"
+        const val K_PENDING_CAR_LIMIT = "pending_car_limit"
 
         /**
          * App, Hintergrund-Job und Widget speichern den Status aus verschiedenen Threads. Lesen, Eintragen und

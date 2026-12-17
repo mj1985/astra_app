@@ -230,7 +230,7 @@ fun OverviewScreen(vm: AppViewModel, onNavigate: (Dest) -> Unit) {
                         }
                         c.mode?.let { InfoRow("Lademodus", it) }
                         when {
-                            c.nativeLimitActive -> InfoRow("Ladelimit", "im Auto eingestellt")
+                            c.nativeLimitActive -> InfoRow("Ladelimit", "80 % (im Auto)")
                             ui.chargeLimit.enabled -> InfoRow("Ladelimit", "${ui.chargeLimit.percent} % (App)")
                         }
                     }

@@ -170,4 +170,22 @@ class DemoTest {
         val later = Demo.applyCommand(status(), "/VehCharge", RemoteCommand.delayedChargeAt(23, 30).params, now)
         assertEquals(23 to 30, RemoteControl.ptTime(charging(later).getString("nextDelayedTime")))
     }
+
+    @Test
+    fun applyCommand_carChargeLimit() {
+        // Das Demo-Auto hat den Schalter fürs Ladelimit im Auto, anfangs aus
+        val generated = VehicleStatus.parse(Demo.generate(now, zone).status).charging
+        assertEquals(true, generated?.nativeLimitSupported)
+        assertEquals(false, generated?.nativeLimitActive)
+
+        val on = Demo.applyCommand(status(), "/VehCharge/limit", RemoteCommand.carChargeLimit(true).params, now)
+        assertEquals(true, VehicleStatus.parse(on).charging?.nativeLimitActive)
+        val off = Demo.applyCommand(on, "/VehCharge/limit", RemoteCommand.carChargeLimit(false).params, now)
+        assertEquals("Full", charging(off).getString("type"))
+
+        // Mit Limit im Auto lädt es bei 80 % nicht mehr weiter
+        val atLimit = Demo.applyCommand(status(level = 80), "/VehCharge/limit", RemoteCommand.carChargeLimit(true).params, now)
+        val notStarted = Demo.applyCommand(atLimit, "/VehCharge", RemoteCommand.charging(true, null).params, now)
+        assertEquals("Stopped", charging(notStarted).getString("status"))
+    }
 }

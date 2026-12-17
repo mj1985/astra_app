@@ -1068,6 +1068,25 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     /** Letztes Speichern der Klima-Programme in dieser Sitzung (für die Anzeige in der Karte); null = keins. */
     val lastClimateSave: CommandEntry? get() = ui.commands.firstOrNull { it.name == SAVE_CLIMATE_PROGRAMS }
 
+    /**
+     * Ladelimit im Auto ein- bzw. ausschalten (Schalter „80 %“ wie in der MyOpel-App). Bestätigt das Auto, gilt der
+     * neue Stand bis zum nächsten Stand vom Server ([PendingChanges]) – sonst spränge der Schalter zurück, und das
+     * Ladelimit der App griffe bis dahin nach dem alten Stand ein.
+     */
+    fun setCarChargeLimit(on: Boolean) {
+        val id = vid
+        val sentAt = Instant.now()
+        command(if (on) CAR_LIMIT_ON else CAR_LIMIT_OFF, RemoteCommand.carChargeLimit(on)) {
+            afterConfirmed(id) { it.setPendingCarLimit(PendingChanges.CarLimit(on, sentAt)) }
+        }
+    }
+
+    /** Letzter Befehl fürs Ladelimit im Auto in dieser Sitzung; null = keiner. */
+    val lastCarLimitCommand: CommandEntry? get() = ui.commands.firstOrNull { it.name == CAR_LIMIT_ON || it.name == CAR_LIMIT_OFF }
+
+    /** [e] schaltet das Ladelimit im Auto ein (sonst aus). */
+    fun turnsCarLimitOn(e: CommandEntry) = e.name == CAR_LIMIT_ON
+
     private fun command(name: String, c: RemoteCommand, onSuccess: (() -> Unit)? = null) =
         command(name, c.service, c.params, onSuccess)
 
@@ -1304,5 +1323,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
         /** Name des Befehls in „Letzte Befehle“ – daran erkennt die Karte ihr letztes Speichern. */
         const val SAVE_CLIMATE_PROGRAMS = "Klima-Programme speichern"
+
+        /** Namen der Befehle fürs Ladelimit im Auto – daran erkennt die Karte den gerade gesendeten. */
+        const val CAR_LIMIT_ON = "Ladelimit im Auto: 80 %"
+        const val CAR_LIMIT_OFF = "Ladelimit im Auto: aus"
     }
 }

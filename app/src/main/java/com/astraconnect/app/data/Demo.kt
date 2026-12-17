@@ -51,10 +51,10 @@ object Demo {
     private const val K_VERSION = "demo_version"
 
     /**
-     * Stand der erzeugten Daten; erhöhen, wenn neue Daten dazukommen (2: Wegpunkte, 3: Akkustand in den Fahrten).
-     * Ältere werden neu erzeugt.
+     * Stand der erzeugten Daten; erhöhen, wenn neue Daten dazukommen (2: Wegpunkte, 3: Akkustand in den Fahrten,
+     * 4: Ladelimit im Auto). Ältere werden neu erzeugt.
      */
-    private const val VERSION = 3
+    private const val VERSION = 4
     private const val PLACES_BACKUP = "orte.vor-demo.json"
 
     /** Nach so langer Zeit werden die Daten beim Öffnen neu erzeugt, damit die Fahrten nicht veralten. */
@@ -219,11 +219,13 @@ object Demo {
                 val ch = el.pathObj("extension", "electric", "charging") ?: return s
                 val p = params.optJSONObject("program")
                 if (p != null) ch.put("nextDelayedTime", "PT${p.optInt("hour")}H${p.optInt("minute")}M")
-                val full = (el.num("level") ?: 0.0) >= 100.0
+                // Mit Ladelimit im Auto lädt es nur bis 80 %
+                val target = if (ch.optString("type") == "Partial") 80.0 else 100.0
+                val full = (el.num("level") ?: 0.0) >= target
                 when {
                     params.optString("type") == "immediate" && ch.optBoolean("plugged") && !full -> {
                         ch.put("status", "InProgress")
-                        val left = (100.0 - (el.num("level") ?: 0.0)) / 100 * CAPACITY_KWH / (HOME_KW * 0.9)
+                        val left = (target - (el.num("level") ?: 0.0)) / 100 * CAPACITY_KWH / (HOME_KW * 0.9)
                         ch.put("remainingTime", "PT${ceil(left * 60).toInt()}M")
                     }
                     params.optString("type") == "delayed" && ch.optString("status") == "InProgress" -> {
@@ -231,6 +233,9 @@ object Demo {
                     }
                 }
             }
+            "/VehCharge/limit" -> s.arr("energies").objects().firstWith("type", "Electric")
+                ?.pathObj("extension", "electric", "charging")
+                ?.put("type", if (params.optString("action") == "partialCharge") "Partial" else "Full")
         }
         return s
     }
@@ -494,8 +499,10 @@ object Demo {
                 plugged -> "Stopped"
                 else -> "Disconnected"
             }
+            // „type“: Das Demo-Auto hat den Schalter fürs Ladelimit im Auto (aus = „Full“)
             val charging = JSONObject().put("plugged", plugged).put("status", chargeStatus).put("chargingMode", "Slow")
                 .put("nextDelayedTime", "PT22H0M").put("chargingRate", kw?.let { (it / KWH_PER_KM).roundToInt() } ?: 0)
+                .put("type", "Full")
             if (kw != null) {
                 val hours = (100.0 - soc) / 100 * CAPACITY_KWH / (kw * 0.9)
                 charging.put("remainingTime", "PT${ceil(hours * 60).toInt()}M")

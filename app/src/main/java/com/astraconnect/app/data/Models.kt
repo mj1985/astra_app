@@ -64,10 +64,15 @@ data class ChargingInfo(
     val remaining: Duration?,
     val rateKmh: Double?,
     val nextDelayedTime: String?,
-    /** „Partial“ = im Auto eingestelltes Ladelimit aktiv (nur neuere Modelle), sonst z. B. „Full“. */
+    /**
+     * Ladelimit im Auto (Schalter „80 %“ der MyOpel-App): „Partial“ = an, „Full“ = aus. Fehlt bei Autos, die den
+     * Schalter nicht haben.
+     */
     val type: String? = null,
 ) {
     val nativeLimitActive get() = type.equals("Partial", true)
+    /** Das Auto hat einen eigenen Schalter fürs Ladelimit ([RemoteCommand.carChargeLimit]). */
+    val nativeLimitSupported get() = nativeLimitActive || type.equals("Full", true)
     val statusLabel: String
         get() = when (status?.lowercase()) {
             null -> "–"

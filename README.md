@@ -25,7 +25,9 @@ nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
 - **Fernsteuerung:** Verriegeln, Vorklimatisierung, Laden starten/pausieren, Hupe, Lichtsignal, Status holen
 - **Klima-Programme und Ladestart:** die vier Wochenprogramme der Vorklimatisierung („Bereit um“, Wochentage) und die
   Startzeit des verzögerten Ladens ändern
-- **Ladelimit:** die App pausiert das Laden bei einem einstellbaren Akkustand – für Autos ohne eigenes Limit
+- **Ladelimit:** die App pausiert das Laden bei einem einstellbaren Akkustand – für Autos ohne eigenes Limit. Autos
+  mit eigenem Schalter („80 %“ in der MyOpel-App) lassen sich auch direkt umschalten; solange das Auto selbst begrenzt,
+  greift das Limit der App nicht
 - **Wecken beim Laden:** auf Wunsch weckt die App das Auto beim Laden alle 12, 20, 30 oder 60 Minuten für einen frischen Akkustand
 - **Fahrtenbuch:** Fahrten mit Kategorie und Notiz, automatische Zuordnung über Orte & Regeln,
   myOpel-Import, CSV-Export

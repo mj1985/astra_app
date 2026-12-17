@@ -162,4 +162,70 @@ class PendingChangesTest {
         val decoded = PendingChanges.decodeClimate(PendingChanges.encode(allEmpty))
         assertTrue(decoded!!.programs.all { it.isEmpty })
     }
+
+    // ------------------------------------------------------------------ Ladelimit im Auto
+
+    private val limitOn = PendingChanges.CarLimit(true, sentAt)
+
+    /** Status vom Server mit Ladelimit im Auto [type] („Partial“ = an, „Full“ = aus). */
+    private fun withType(type: String, reportedAt: Instant = sentAt.minus(Duration.ofMinutes(30))) = status(reportedAt = reportedAt).also {
+        it.getJSONArray("energies").getJSONObject(0).getJSONObject("extension").getJSONObject("electric")
+            .getJSONObject("charging").put("type", type)
+    }
+
+    private fun carLimitOf(s: JSONObject) = VehicleStatus.parse(s).charging?.nativeLimitActive
+
+    @Test
+    fun serverWithOldCarLimitGetsThePendingOne() {
+        val r = PendingChanges.apply(withType("Full"), null, null, now, fromServer = true, carLimit = limitOn)
+        assertEquals(true, carLimitOf(r.status))
+        assertEquals(limitOn, r.carLimit)
+    }
+
+    @Test
+    fun pendingCarLimitEndsWhenTheServerReportsIt() {
+        val r = PendingChanges.apply(withType("Partial"), null, null, now, fromServer = true, carLimit = limitOn)
+        assertNull(r.carLimit)
+        assertEquals(true, carLimitOf(r.status))
+    }
+
+    @Test
+    fun newerReportWinsOverPendingCarLimit() {
+        // z. B. in der MyOpel-App gleich wieder ausgeschaltet
+        val r = PendingChanges.apply(withType("Full", sentAt.plus(Duration.ofMinutes(5))), null, null, now, fromServer = true, carLimit = limitOn)
+        assertNull(r.carLimit)
+        assertEquals(false, carLimitOf(r.status))
+    }
+
+    @Test
+    fun pendingCarLimitOffIsEnteredIntoTheStoredStatus() {
+        val off = PendingChanges.CarLimit(false, sentAt)
+        val r = PendingChanges.apply(withType("Partial"), null, null, now, fromServer = false, carLimit = off)
+        assertEquals(false, carLimitOf(r.status))
+        assertEquals(true, VehicleStatus.parse(r.status).charging?.nativeLimitSupported)
+        assertEquals(off, r.carLimit)
+    }
+
+    @Test
+    fun encodeAndDecodeCarLimit() {
+        assertEquals(limitOn, PendingChanges.decodeCarLimit(PendingChanges.encode(limitOn)))
+        assertNull(PendingChanges.decodeCarLimit(null))
+        assertNull(PendingChanges.decodeCarLimit("kaputt"))
+    }
+
+    @Test
+    fun carLimitCommand() {
+        // Wie die MyOpel-App: eigener Dienst, nur „an“ (80 %) oder „aus“
+        val on = RemoteCommand.carChargeLimit(true)
+        assertEquals("/VehCharge/limit", on.service)
+        assertEquals("""{"action":"partialCharge"}""", on.params.toString())
+        assertEquals("""{"action":"fullCharge"}""", RemoteCommand.carChargeLimit(false).params.toString())
+    }
+
+    @Test
+    fun carWithoutLimitSwitchReportsNoType() {
+        val c = VehicleStatus.parse(status()).charging
+        assertEquals(false, c?.nativeLimitSupported)
+        assertEquals(false, c?.nativeLimitActive)
+    }
 }

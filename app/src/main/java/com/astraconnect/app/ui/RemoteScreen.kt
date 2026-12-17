@@ -219,7 +219,7 @@ private fun RemoteControls(vm: AppViewModel) {
                 ChargeWakeSetting(vm)
             }
         }
-        if (ui.powertrain.hasBattery) item { ChargeLimitCard(vm) }
+        if (ui.powertrain.hasBattery) item { ChargeLimitCard(vm, enabled) }
         item {
             SectionCard("Sonstiges") {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -574,12 +574,16 @@ private fun ChargeWakeSetting(vm: AppViewModel) {
     }
 }
 
-/** Ladelimit der App: Laden beim Erreichen des Limits pausieren. */
+/**
+ * Ladelimit: oben der Schalter im Auto (nur bei Autos, die ihn haben), darunter das Ladelimit der App – Laden beim
+ * Erreichen des Limits pausieren. Solange das Auto selbst begrenzt, greift das der App nicht und ist ausgegraut.
+ */
 @Composable
-private fun ChargeLimitCard(vm: AppViewModel) {
+private fun ChargeLimitCard(vm: AppViewModel, enabled: Boolean) {
     val ui = vm.ui
     val limit = ui.chargeLimit
     val c = ui.status?.charging
+    val appActive = c?.nativeLimitActive != true
     // Schieberegler lokal führen, erst beim Loslassen speichern
     val slider = remember(limit.percent) {
         SliderState(
@@ -590,21 +594,27 @@ private fun ChargeLimitCard(vm: AppViewModel) {
     }
 
     SectionCard(if (ui.vehicles.size > 1) "Ladelimit · ${ui.vehicleName}" else "Ladelimit", Icons.Filled.BatteryChargingFull) {
+        if (c?.nativeLimitSupported == true) {
+            CarChargeLimitSetting(vm, c.nativeLimitActive, enabled)
+            Spacer(Modifier.height(16.dp))
+            Text("Ladelimit der App", fontWeight = FontWeight.Medium)
+        }
+        val onSurface = MaterialTheme.colorScheme.onSurface
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Laden bei ${slider.value.roundToInt()} % pausieren", Modifier.weight(1f))
-            Switch(checked = limit.enabled, onCheckedChange = { vm.setChargeLimit(limit.copy(enabled = it)) })
+            Text(
+                "Laden bei ${slider.value.roundToInt()} % pausieren",
+                Modifier.weight(1f),
+                color = if (appActive) onSurface else onSurface.copy(alpha = 0.38f),
+            )
+            Switch(checked = limit.enabled, enabled = appActive, onCheckedChange = { vm.setChargeLimit(limit.copy(enabled = it)) })
         }
         Slider(
             state = slider,
+            enabled = appActive,
             onValueChange = { slider.value = it },
             onValueChangeFinished = { vm.setChargeLimit(limit.copy(percent = slider.value.roundToInt())) },
         )
-        if (c?.nativeLimitActive == true) {
-            Text(
-                "Im Auto ist bereits ein Ladelimit aktiv – die App greift dann nicht ein.",
-                color = MaterialTheme.colorScheme.primary,
-            )
-        } else if (limit.enabled && c?.isCharging == true) {
+        if (appActive && limit.enabled && c?.isCharging == true) {
             val soc = ui.status?.batteryPercent
             val eta = soc?.let { ChargeLimit.minutesTo(limit.percent, it, c.remaining) }
             if (eta != null) InfoRow("Limit erreicht in ca.", eta.pretty())
@@ -619,7 +629,7 @@ private fun ChargeLimitCard(vm: AppViewModel) {
             )
         }
         Text(
-            "Für Autos ohne eigenes Ladelimit: Die App prüft beim Laden den Akkustand (im Hintergrund alle 15 Min., " +
+            "Die App prüft beim Laden den Akkustand (im Hintergrund alle 15 Min., " +
                 "kurz vor dem Limit zusätzlich) und pausiert dann. Sind die Daten kurz vor dem Limit älter als 10 Min. " +
                 "(Schnellladen 5 Min.), weckt sie das Auto für einen frischen Stand (höchstens alle 10 Min., ${ChargeLimit.MAX_WAKEUPS_PER_DAY}× pro Tag). " +
                 "Damit das Auto zur programmierten Startzeit nicht weiterlädt, verlegt die App diese kurz vorher und stellt sie später wieder her. " +
@@ -642,5 +652,38 @@ private fun ChargeLimitCard(vm: AppViewModel) {
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+    }
+}
+
+/**
+ * Schalter „Ladelimit im Auto“ – derselbe wie „80 %“ in der MyOpel-App. Das Auto kennt nur diese Stufe. Bis das Auto
+ * antwortet, zeigt er den gewünschten Stand und lässt sich nicht erneut umlegen.
+ */
+@Composable
+private fun CarChargeLimitSetting(vm: AppViewModel, active: Boolean, enabled: Boolean) {
+    val last = vm.lastCarLimitCommand
+    // Höchstens 3 Minuten, wie „Befehl läuft“
+    val sending = last != null && !last.final && Instant.now().epochSecond - last.sentAt.epochSecond < 180
+    val checked = if (sending && last != null) vm.turnsCarLimitOn(last) else active
+    Text("Ladelimit im Auto", fontWeight = FontWeight.Medium)
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Text("Laden bei 80 % beenden", Modifier.weight(1f))
+        Switch(checked = checked, enabled = enabled && !sending, onCheckedChange = { vm.setCarChargeLimit(it) })
+    }
+    if (checked) {
+        Text(
+            "Standard-Ladelimit aktiv. Für ein anderes Limit den Schalter ausschalten.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    // Rückmeldung hier zeigen, nicht nur unten bei „Letzte Befehle“
+    if (last != null && (sending || (last.final && !last.success))) {
+        Text(
+            "Letzter Befehl: ${last.status}",
+            color = if (sending) MaterialTheme.colorScheme.primary else Bad,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }

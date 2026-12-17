@@ -79,6 +79,15 @@ data class RemoteCommand(val service: String, val params: JSONObject) {
                 .put("type", type),
         )
 
+        /**
+         * Ladelimit im Auto ein- bzw. ausschalten – derselbe Schalter wie „80 %“ in der MyOpel-App. Das Auto kennt nur
+         * diese eine Stufe, keinen frei wählbaren Wert. Nur bei Autos, die [ChargingInfo.nativeLimitSupported] melden.
+         */
+        fun carChargeLimit(on: Boolean) = RemoteCommand(
+            "/VehCharge/limit",
+            JSONObject().put("action", if (on) "partialCharge" else "fullCharge"),
+        )
+
         /** Auto wecken, damit es einen frischen Status an Opel meldet. */
         fun wakeUp() = RemoteCommand("/VehCharge/state", JSONObject().put("action", "state"))
 
