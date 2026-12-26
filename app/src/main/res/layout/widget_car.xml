@@ -32,7 +32,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:text="Mein Opel"
+                android:text="Mein Auto"
                 android:textColor="#FFFFFFFF"
                 android:textSize="18sp" />
 

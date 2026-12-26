@@ -64,7 +64,7 @@
         <receiver
             android:name=".widget.StatusWidget"
             android:exported="false"
-            android:label="Opel · Laden">
+            android:label="BlitzLink · Laden">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -75,7 +75,7 @@
         <receiver
             android:name=".widget.ControlWidget"
             android:exported="false"
-            android:label="Opel · Steuerung">
+            android:label="BlitzLink · Steuerung">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -86,7 +86,7 @@
         <receiver
             android:name=".widget.CarWidget"
             android:exported="false"
-            android:label="Opel · Fahrzeug">
+            android:label="BlitzLink · Fahrzeug">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -97,7 +97,7 @@
         <receiver
             android:name=".widget.RangeWidget"
             android:exported="false"
-            android:label="Opel · Reichweite">
+            android:label="BlitzLink · Reichweite">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
@@ -108,7 +108,7 @@
         <receiver
             android:name=".widget.TripWidget"
             android:exported="false"
-            android:label="Opel · Letzte Fahrt">
+            android:label="BlitzLink · Letzte Fahrt">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
             </intent-filter>
