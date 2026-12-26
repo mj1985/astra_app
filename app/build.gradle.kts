@@ -19,7 +19,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.astraconnect.app"
+        // Seit 1.7: „com.astraconnect.app“ ist im Play Store vergeben. Der Code bleibt im Paket com.astraconnect.app
+        // (namespace), nur die ID der installierten App ist neu. Die Uhr-App muss dieselbe ID haben.
+        applicationId = "io.github.mj1985.blitzlink"
         minSdk = 26
         targetSdk = 36
         versionCode = appVersionCode

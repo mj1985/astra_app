@@ -20,7 +20,7 @@ android {
 
     defaultConfig {
         // Muss der Paket-ID der Handy-App entsprechen – sonst stellt die Data Layer API nichts zu
-        applicationId = "com.astraconnect.app"
+        applicationId = "io.github.mj1985.blitzlink"
         minSdk = 30 // Wear OS 3
         targetSdk = 36
         // Eigener versionCode (Play Store), siehe build.gradle.kts im Hauptordner

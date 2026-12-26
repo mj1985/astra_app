@@ -44,6 +44,27 @@ nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
 
 ## FAQ
 
+<details id="umzug-auf-version-17">
+<summary><b>Update auf 1.7: Warum erscheint BlitzLink als zweite App?</b></summary>
+
+Seit Version 1.7 hat BlitzLink eine neue Paket-ID: `io.github.mj1985.blitzlink` statt `com.astraconnect.app`. Die
+alte ID ist im Google Play Store schon vergeben. Für Android ist BlitzLink damit eine neue App: Sie wird neben der
+alten installiert, statt sie zu ersetzen, und übernimmt deren Daten nicht von selbst. Der Umzug ist einmalig:
+
+1. In der **alten** App unter „Einstellungen → Datensicherung“ auf „Exportieren“ tippen und die Datei speichern.
+2. Die neue Version installieren, öffnen und mit dem Opel-Konto anmelden.
+3. In der **neuen** App unter „Einstellungen → Datensicherung“ die Datei mit „Einspielen“ laden. Übernommen
+   werden Fahrtenbuch, Messpunkte, Tank- und Ladevorgänge, Orte & Regeln und die Einstellungen, aber keine
+   Zugangsdaten.
+4. Die Fernsteuerung neu einrichten (SMS-Code und MyOpel-PIN). Das zählt bei Opel als weitere Aktivierung (siehe
+   „NOK:MAXNBTOOLS“ unten).
+5. Für die tägliche Datensicherung den Ordner neu wählen, Widgets neu platzieren und auf der Uhr die Uhr-App der
+   neuen Version installieren.
+6. Die **alte** App deinstallieren, auf Handy und Uhr. Sonst fragen beide Apps im Hintergrund das Auto ab und
+   wecken es beim Laden doppelt.
+
+</details>
+
 <details>
 <summary><b>Fernsteuerung: „Aktivierung fehlgeschlagen … NOK:MAXNBTOOLS“ (oder „NOK:FORBIDDEN“)</b></summary>
 
@@ -214,12 +235,12 @@ APK: `app/build/outputs/apk/debug/app-debug.apk` – aufs Handy kopieren und ins
 („Installation aus unbekannten Quellen“ erlauben) oder per `adb install`.
 Alternativ das Projekt in Android Studio öffnen und auf ▶ drücken.
 
-Die Debug-Version heißt „BlitzLink Debug“ (`com.astraconnect.app.debug`) und lässt sich neben dem Release
+Die Debug-Version heißt „BlitzLink Debug“ (`io.github.mj1985.blitzlink.debug`) und lässt sich neben dem Release
 installieren. Sie hat eigene Daten, Anmeldung und Fernsteuerungs-Freischaltung.
 
 Uhr-App: `wear/build/outputs/apk/debug/wear-debug.apk`. Die Debug-Version enthält eine Tile-Vorschau mit
 Beispieldaten, die auch auf einem Handy-Emulator läuft:
-`adb shell am start -n com.astraconnect.app.debug/com.astraconnect.wear.TilePreviewActivity`
+`adb shell am start -n io.github.mj1985.blitzlink.debug/com.astraconnect.wear.TilePreviewActivity`
 
 
 ## Lizenz
