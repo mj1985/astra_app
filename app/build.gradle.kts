@@ -60,6 +60,8 @@ android {
     }
     buildFeatures {
         compose = true
+        // BuildConfig.VERSION_NAME für die Versionsanzeige in den Einstellungen
+        buildConfig = true
     }
     lint {
         // Lint prüft auch die lokale local.properties (nicht im Repo): Dort funktioniert „C:/…“, Lint will „C\:/…“

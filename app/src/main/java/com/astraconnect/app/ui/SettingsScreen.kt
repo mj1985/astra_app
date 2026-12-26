@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.astraconnect.app.AppViewModel
+import com.astraconnect.app.BuildConfig
 import java.util.Locale
 
 @Composable
@@ -98,6 +100,12 @@ fun SettingsScreen(vm: AppViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+        item {
+            SectionCard("Über die App", Icons.Filled.Info) {
+                // Release: Version aus dem Git-Tag (z. B. „1.4.2“), lokal gebaute Debug-Version: „1.0-debug“
+                InfoRow("Installierte Version", BuildConfig.VERSION_NAME)
             }
         }
     }
