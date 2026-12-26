@@ -228,7 +228,7 @@ fun OverviewScreen(vm: AppViewModel, onNavigate: (Dest) -> Unit) {
                             InfoRow("Restdauer", c.remaining.pretty())
                             InfoRow("Ladegeschwindigkeit", c.rateKmh.num(0, "km/h"))
                         }
-                        c.mode?.let { InfoRow("Lademodus", it) }
+                        c.modeLabel?.let { InfoRow("Lademodus", it) }
                         when {
                             c.nativeLimitActive -> InfoRow("Ladelimit", "80 % (im Auto)")
                             ui.chargeLimit.enabled -> InfoRow("Ladelimit", "${ui.chargeLimit.percent} % (App)")
@@ -314,6 +314,7 @@ fun preconditioningLabel(s: String?) = when (s?.lowercase()) {
     "enabled" -> "Aktiv"
     "disabled" -> "Aus"
     "finished" -> "Beendet"
+    "failure" -> "Fehler"
     else -> s
 }
 

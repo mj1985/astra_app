@@ -77,11 +77,22 @@ data class ChargingInfo(
         get() = when (status?.lowercase()) {
             null -> "–"
             "inprogress" -> "Lädt"
-            "disconnected" -> "Nicht verbunden"
+            "disconnected" -> "Nicht angesteckt"
             "finished" -> "Ladung abgeschlossen"
-            "stopped" -> "Gestoppt"
-            "failure" -> "Fehler"
+            // Angesteckt, lädt aber nicht: wartet auf den Ladestart oder ist (z. B. vom Ladelimit) pausiert
+            "stopped" -> "Pausiert"
+            "failure" -> "Ladefehler"
             else -> status
+        }
+
+    /** Lademodus auf Deutsch; null bei „No“ (lädt nicht) – dann ist er nichtssagend. */
+    val modeLabel: String?
+        get() = when (mode?.lowercase()) {
+            null, "no" -> null
+            "slow" -> "Normalladen (AC)"
+            "quick" -> "Schnellladen (DC)"
+            "delayed" -> "Verzögertes Laden"
+            else -> mode
         }
     val isCharging get() = status.equals("InProgress", true)
 }
