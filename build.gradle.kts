@@ -29,6 +29,9 @@ val appVersionCode = Regex("""(\d+)\.(\d+)(?:\.(\d+))?""").matchEntire(appVersio
 
 extra["appVersion"] = appVersion
 extra["appVersionCode"] = appVersionCode
+// Uhr-App: gleiche Paket-ID wie die Handy-App, im Play Store braucht aber jedes hochgeladene Bundle einen eigenen
+// versionCode. Der Aufschlag liegt über jedem möglichen Handy-Code (bis 99.99.99 = 999999), z. B. 1.6.2 → 1010602.
+extra["wearVersionCode"] = 1_000_000 + appVersionCode
 
 // Debug-Builds bekommen einen festen, hohen versionCode (unabhängig vom Release-Tag).
 // So ist ein erneutes Installieren nie ein Downgrade – egal, mit welchem -PappVersion gebaut wurde.

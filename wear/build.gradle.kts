@@ -3,9 +3,9 @@ plugins {
     id("com.android.application")
 }
 
-// Gleiche Version und gleicher Schlüssel wie die Handy-App (build.gradle.kts im Hauptordner)
+// Gleiche Version und gleicher Schlüssel wie die Handy-App, eigener versionCode (build.gradle.kts im Hauptordner)
 val appVersion = rootProject.extra["appVersion"] as String
-val appVersionCode = rootProject.extra["appVersionCode"] as Int
+val wearVersionCode = rootProject.extra["wearVersionCode"] as Int
 val debugVersionCode = rootProject.extra["debugVersionCode"] as Int
 val releaseStoreFile = rootProject.extra["releaseStoreFile"] as String
 val releaseStorePassword = rootProject.extra["releaseStorePassword"] as String
@@ -23,7 +23,8 @@ android {
         applicationId = "com.astraconnect.app"
         minSdk = 30 // Wear OS 3
         targetSdk = 36
-        versionCode = appVersionCode
+        // Eigener versionCode (Play Store), siehe build.gradle.kts im Hauptordner
+        versionCode = wearVersionCode
         versionName = appVersion
     }
 

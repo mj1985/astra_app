@@ -1,4 +1,4 @@
-# Baut bei jedem Tag vX.Y bzw. vX.Y.Z die signierte Release-APK und legt das GitHub-Release an.
+# Baut bei jedem Tag vX.Y bzw. vX.Y.Z die signierten Release-APKs und App-Bundles und legt das GitHub-Release an.
 # Benötigte Repository-Secrets: RELEASE_KEYSTORE_BASE64, RELEASE_STORE_PASSWORD, RELEASE_KEY_ALIAS, RELEASE_KEY_PASSWORD
 name: Release
 
@@ -43,7 +43,8 @@ jobs:
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
-        run: ./gradlew testDebugUnitTest assembleRelease -PappVersion="$GITHUB_REF_NAME"
+        # APKs fürs GitHub-Release, App-Bundles (.aab) für den Play Store
+        run: ./gradlew testDebugUnitTest assembleRelease :app:bundleRelease :wear:bundleRelease -PappVersion="$GITHUB_REF_NAME"
 
       - name: Signatur prüfen
         run: |
@@ -73,9 +74,24 @@ jobs:
             echo "::error::android_wear_capabilities fehlt in $APK"
             exit 1
           fi
+          # App-Bundles: mit jarsigner signiert, keytool zeigt das Zertifikat. Im Play Store dient der Schlüssel als
+          # Upload-Schlüssel – mit demselben Zertifikat wie die APKs, damit Play- und GitHub-Version zusammenpassen.
+          AAB="BlitzLink-$VERSION.aab"
+          WEAR_AAB="BlitzLink-Wear-$VERSION.aab"
+          cp app/build/outputs/bundle/release/app-release.aab "$AAB"
+          cp wear/build/outputs/bundle/release/wear-release.aab "$WEAR_AAB"
+          for f in "$AAB" "$WEAR_AAB"; do
+            AAB_CERT=$(keytool -printcert -jarfile "$f" | sed -n -E 's/^[[:space:]]*SHA256: //p' | sort -u)
+            if [ "$AAB_CERT" != "$EXPECTED_CERT" ]; then
+              echo "::error::Falsches oder fehlendes Signatur-Zertifikat in $f: $AAB_CERT"
+              exit 1
+            fi
+          done
           echo "VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK=$APK" >> "$GITHUB_ENV"
           echo "WEAR_APK=$WEAR_APK" >> "$GITHUB_ENV"
+          echo "AAB=$AAB" >> "$GITHUB_ENV"
+          echo "WEAR_AAB=$WEAR_AAB" >> "$GITHUB_ENV"
           echo "CERT=$CERT" >> "$GITHUB_ENV"
 
       - name: Release anlegen
@@ -111,3 +127,14 @@ jobs:
           else
             gh release create "$TAG" "$APK" "$WEAR_APK" --title "BlitzLink $VERSION" --notes-file notes.md
           fi
+
+      # Nicht ins öffentliche Release: Ein .aab lässt sich nicht installieren. Download unter „Actions“ → dieser Lauf
+      # → „Artifacts“ oder mit „gh run download“; GitHub hebt die Dateien 90 Tage auf.
+      - name: App-Bundles für den Play Store aufheben
+        uses: actions/upload-artifact@v7
+        with:
+          name: play-store-${{ env.VERSION }}
+          path: |
+            ${{ env.AAB }}
+            ${{ env.WEAR_AAB }}
+          if-no-files-found: error
