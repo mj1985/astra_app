@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocalCafe
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
@@ -24,6 +25,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +45,9 @@ import java.util.Locale
 fun SettingsScreen(vm: AppViewModel) {
     val ui = vm.ui
     val ctx = LocalContext.current
+    fun openUrl(url: String) {
+        runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+    }
     var confirmClear by remember { mutableStateOf(false) }
 
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -114,12 +119,16 @@ fun SettingsScreen(vm: AppViewModel) {
             SectionCard("Über die App", Icons.Filled.Info) {
                 // Release: Version aus dem Git-Tag (z. B. „1.4.2“), lokal gebaute Debug-Version: „1.0-debug“
                 InfoRow("Installierte Version", BuildConfig.VERSION_NAME)
-                Spacer(Modifier.height(8.dp))
+                // Google Play verlangt die Datenschutzerklärung auch in der App selbst, nicht nur im Store-Eintrag
+                TextButton(onClick = { openUrl(PRIVACY_URL) }) {
+                    Icon(Icons.Filled.PrivacyTip, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("Datenschutzerklärung")
+                }
+                Spacer(Modifier.height(4.dp))
                 // Reines Trinkgeld: schaltet nichts frei – so ist der Link auch in der Play-Store-Version zulässig
                 // (Zahlungsrichtlinie: Trinkgeld ohne Gegenleistung braucht keine Google-Play-Abrechnung)
-                OutlinedButton(onClick = {
-                    runCatching { ctx.startActivity(Intent(Intent.ACTION_VIEW, KOFI_URL.toUri())) }
-                }) {
+                OutlinedButton(onClick = { openUrl(KOFI_URL) }) {
                     Icon(Icons.Filled.LocalCafe, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("Gib mir einen Kaffee aus")
@@ -138,3 +147,6 @@ fun SettingsScreen(vm: AppViewModel) {
 
 /** Ko-fi-Seite für freiwillige Spenden (wie in der README). */
 private const val KOFI_URL = "https://ko-fi.com/T5Q52BAE6A"
+
+/** Datenschutzerklärung (PRIVACY.md im Repository) – dieselbe Adresse steht im Play-Store-Eintrag. */
+private const val PRIVACY_URL = "https://github.com/mj1985/astra_app/blob/main/PRIVACY.md"

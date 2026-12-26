@@ -181,6 +181,12 @@ wählen. Handy- und Uhr-App müssen zusammenpassen (beide Release oder beide Deb
   Fehlt etwas, hilft der Bildschirm „API-Rohdaten“ bzw. „Rohdaten anzeigen“ bei einer Fahrt.
 - Fernsteuerung: einmalige Freischaltung per SMS-Code + MyOpel-PIN (Menü „Fernsteuerung“). Opel erlaubt nur
   wenige neue Sicherheitscodes pro Tag; das Token wird 3 Tage lang automatisch erneuert.
+
+## Datenschutz
+
+Keine eigenen Server, keine Werbung, kein Tracking: Die Daten bleiben auf dem Handy und gehen nur an die Dienste,
+die die App braucht (Opel/Stellantis, Geocoder des Handys, OpenStreetMap). Alles Weitere steht in der
+[Datenschutzerklärung](PRIVACY.md), technische Einzelheiten in [SECURITY.md](SECURITY.md#wohin-daten-gehen).
 - Akku-Verbrauch: nur für Fahrten nach Beginn der Aufzeichnung. Liegen mehrere Fahrten zwischen zwei
   Messpunkten, wird nach Strecke aufgeteilt (≈); wurde dazwischen geladen, ist keine Berechnung möglich.
 
