@@ -10,6 +10,10 @@ Android-App (Kotlin, Jetpack Compose) für Opel-Fahrzeuge über die Stellantis C
 dieselbe Schnittstelle, die auch die MyOpel-App nutzt. Entwickelt mit dem Astra Plug-in-Hybrid (2022),
 nutzbar auch für Elektroautos und Verbrenner/Mild-Hybride.
 
+## 🧪 Tester gesucht
+
+Für den geschlossenen Test im Google Play Store suche ich noch Tester! Wenn du die App vorab ausprobieren möchtest, schick mir eine kurze E-Mail an [support@blitzlink.de](mailto:support@blitzlink.de) und nenne darin die Mail-Adresse deines Google-Kontos, das du im Play Store verwendest. Ich schalte dich dann für den Test frei. Bitte bleib mindestens 14 Tage lang im Test angemeldet, damit ich die App anschließend veröffentlichen kann. Vielen Dank für deine Unterstützung!
+
 <p>
   <img src="docs/screenshots/uebersicht.png" width="260" alt="Übersicht mit Verriegelung, Reichweite, Akku- und Tankstand">
   <img src="docs/screenshots/fernsteuerung.png" width="260" alt="Fernsteuerung mit Verriegeln, Vorklimatisierung, Laden und Ladelimit">
