@@ -74,7 +74,7 @@ kotlin {
 
 dependencies {
     implementation(project(":wear-shared"))
-    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-ktx:1.20.0")
 
     // Tile
     implementation("androidx.wear.tiles:tiles:1.6.2")
