@@ -111,5 +111,5 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     // Echte org.json-Implementierung für Unit-Tests (Android-Stub liefert nur Defaultwerte)
-    testImplementation("org.json:json:20260814")
+    testImplementation("org.json:json:20261213")
 }
